@@ -23,6 +23,7 @@ import pricingRoutes from './pricing/routes.js';
 import roleRoutes from './roles/routes.js';
 import settingsRoutes from './settings/routes.js';
 import srfRoutes from './srf/routes.js';
+import targetRoutes from './targets/routes.js';
 import taxRoutes from './tax/routes.js';
 import taxWithheldRoutes from './taxwh/routes.js';
 import textRoutes from './texts/routes.js';
@@ -58,4 +59,5 @@ export async function registerModules(app) {
   await app.register(noteRoutes, { prefix: '/api/v1' });
   await app.register(incentiveRoutes, { prefix: '/api/v1' });
   await app.register(taxWithheldRoutes, { prefix: '/api/v1' });
+  await app.register(targetRoutes, { prefix: '/api/v1' });
 }

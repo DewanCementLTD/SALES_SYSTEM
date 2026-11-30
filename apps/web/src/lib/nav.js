@@ -209,7 +209,13 @@ export const NAV = [
         phase: 'P4',
         built: true,
       },
-      { label: 'Targets', href: '/accounts/targets', perm: ['target.view'], phase: 'P4' },
+      {
+        label: 'Targets',
+        href: '/accounts/targets',
+        perm: ['target.view'],
+        phase: 'P4',
+        built: true,
+      },
       {
         label: 'Tax withheld',
         href: '/accounts/tax-withheld',

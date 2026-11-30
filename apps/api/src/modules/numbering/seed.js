@@ -20,12 +20,14 @@ export const LEGACY_NUMBER_SOURCES = {
   DM: { table: 'FH_DELIVERY_MEMO', col: 'DM_NO', yearCol: 'YEAR' },
   INV: { table: 'SALES_INVOICE', col: 'INVOICE_NO', yearCol: 'INVOICE_YEAR' },
   CN: { table: 'CREDIT_NOTE', col: 'SRL_NO' },
-  DN: { table: 'CREDIT_NOTE', col: 'SRL_NO' }, // one series with CN (SCHEMA §4)
+  DN: { table: 'CREDIT_NOTE', col: 'SRL_NO' }, // own series; seeded from the overall max (safe)
   OCA: { table: 'ORDER_CANCEL_MASTER', col: 'OC_ADVISE_NO', yearCol: 'YEAR' },
   DOA: { table: 'DO_ADJUSTMENT', col: 'ADVICE_NO' },
   INC: { table: 'INCENTIVE', col: 'SRL_NO' },
   CLM: { table: 'CREDIT_LIMITS_F', col: 'SERNO' },
   RSH: { table: 'AREA_RATES_M', col: 'SERNO' },
+  TGT: { table: 'TARGET_MST', col: 'SERNO' },
+  TPC: { table: 'TARGET_PERC_MST', col: 'PERC_ID' },
   // RCX (RECEIPT_CANCEL_MASTER.CANCEL_NO) is text 'YYYY-NNNN'; GP, CXL are new: start from 0.
 };
 

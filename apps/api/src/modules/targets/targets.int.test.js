@@ -1,0 +1,206 @@
+// Targets, achievement and slab sheets (TASKS P4-04; BR-INC-02). SALES_NEW, rolled back.
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Client, buildTestApp, createUser } from '../../../test/helpers/app.js';
+
+/** @type {Awaited<ReturnType<typeof buildTestApp>>} */
+let t;
+beforeEach(async () => {
+  t = await buildTestApp();
+  t.clock.set('2026-11-30T05:00:00Z');
+});
+afterEach(async () => {
+  await t.close();
+});
+
+async function as(roles, brnch = 1) {
+  const u = await createUser(t.db, { roles });
+  const c = new Client(t.app);
+  await c.login(u.usrid, u.password, { brnch });
+  return c;
+}
+
+/** Two Karachi cities and November invoices of 912-351 (1,700 t, 1,200 t to city A) and 102-04. */
+async function seed() {
+  return t.db.withTx(async (tx) => {
+    const cities = (
+      await tx.many(
+        `SELECT LEGACY_CODE FROM GEO_HIERARCHY WHERE BRNCH = 1 AND GEO_LEVEL = 4
+          AND REGEXP_LIKE(LEGACY_CODE, '^[0-9]+$') AND ROWNUM <= 2 ORDER BY LEGACY_CODE`,
+      )
+    ).map((r) => Number(r.LEGACY_CODE));
+    const gp = await tx.nextId('SEQ_GATE_PASS');
+    const now = t.clock.now();
+    await tx.exec(
+      `INSERT INTO GATE_PASS (GP_ID, BRNCH, COMPC, STATUS, ROUTE, PACKING_TYPE, VEHICLE_NO, GATE_IN_ON,
+         GATE_IN_BY, CREATED_ON, ROW_VER)
+       VALUES (:gp, 1, 1, 'EXITED', 'DO', 'BAG', 'TKN-1', :now, 'test', :now, 1)`,
+      { gp, now },
+    );
+    let no = 99990100;
+    for (const [cust, qty, city, status, day] of [
+      ['912-351', 1200, cities[0], 'FBR_ACCEPTED', '2026-11-03'],
+      ['912-351', 500, cities[1], 'FINAL', '2026-11-29'],
+      ['912-351', 300, cities[0], 'CANCELLED', '2026-11-10'],
+      ['912-351', 999, cities[0], 'FINAL', '2026-10-31'], // other month
+      ['102-04', 35, cities[0], 'FINAL', '2026-11-15'],
+    ]) {
+      no += 1;
+      await tx.exec(
+        `INSERT INTO SALES_INVOICE (INVOICE_ID, BRNCH, COMPC, INVOICE_YEAR, INVOICE_NO, INVOICE_DATE, STATUS,
+           GP_ID, SRC_KIND, CUSTOMER_CODE, PRODUCT_CODE, QTY_BASIS, QTY_TON, RATE_INCL, RETAIL_VALUE_EXCL,
+           FED_PER_TON, FED_AMT, RETAIL_VALUE, ST_PCT, ST_AMT, FURTHER_TAX_PCT, FURTHER_TAX_AMT, MARKET_VALUE,
+           SALE_PROCEEDS, VALUE_EXCL, RATE_EXCL, WHT_PCT, WHT_AMT, TOTAL_COLLECTABLE, DEST_AREA, CREATED_BY,
+           CREATED_ON, ROW_VER)
+         VALUES (SEQ_SALES_INVOICE.NEXTVAL, 1, 1, 2027, :no, :d, :st, :gp, 'DC', :c, 'OPC', 'NET_WEIGHT', :q,
+           1, 1, 0, 0, 1, 18, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, :city, 'test', :now, 1)`,
+        {
+          no,
+          d: new Date(`${day}T10:00:00+05:00`),
+          st: status,
+          gp,
+          c: cust,
+          q: qty,
+          city: String(city),
+          now,
+        },
+      );
+    }
+    return cities;
+  });
+}
+
+describe('targets (P4-04)', () => {
+  it('BR-INC-02: monthly target with customer and city lines; achievement from invoices; update adds, never deletes', async () => {
+    const [a, b] = await seed();
+    const sm = await as({ 1: ['SALES_MANAGER'] });
+    const body = {
+      month: '202611',
+      date: '2026-10-31',
+      workDays: 25,
+      remarks: 'Target of Nov-2026',
+      lines: [
+        {
+          customerCode: '912-351',
+          qty: '2000',
+          specialQty: '2600',
+          areas: [
+            { areaCd: a, qty: '1500' },
+            { areaCd: b, qty: '500' },
+          ],
+        },
+      ],
+    };
+    expect(
+      (
+        await sm.post('/api/v1/targets', {
+          ...body,
+          lines: [{ customerCode: '912-351', qty: '1', areas: [{ areaCd: 99999999, qty: '1' }] }],
+        })
+      ).json().ruleId,
+    ).toBe('BR-INC-02');
+    let r = await sm.post('/api/v1/targets', body);
+    expect(r.statusCode, r.body).toBe(201);
+    const tg = r.json();
+    expect(tg).toMatchObject({
+      month: '202611',
+      qty: '2000.000',
+      workDays: 25,
+      customerCode: null,
+    });
+    expect(tg.lines[0]).toMatchObject({
+      customerCode: '912-351',
+      qty: '2000.000',
+      specialQty: '2600.000',
+    });
+    expect(tg.lines[0].areas.map((x) => [x.areaCd, x.qty])).toEqual([
+      [a, '1500.000'],
+      [b, '500.000'],
+    ]);
+    expect((await sm.post('/api/v1/targets', body)).statusCode).toBe(409); // one per month
+
+    r = await sm.get(`/api/v1/targets/1/${tg.serno}/achievement`);
+    expect(r.statusCode, r.body).toBe(200);
+    const ach = r.json();
+    expect(ach).toMatchObject({
+      from: '2026-11-01',
+      to: '2026-11-30',
+      qty: '2000.000',
+      invoicedTon: '1700.000',
+      pct: '85.0',
+    });
+    expect(ach.lines[0]).toMatchObject({
+      invoicedTon: '1700.000',
+      pct: '85.0',
+      pctSpecial: '65.4',
+      pctAddition: null,
+    });
+    expect(ach.lines[0].areas.map((x) => [x.areaCd, x.invoicedTon, x.pct])).toEqual([
+      [a, '1200.000', '80.0'],
+      [b, '500.000', '100.0'],
+    ]);
+
+    // update: change 912-351, add 102-04; lines not sent keep their figures
+    r = await sm.put(`/api/v1/targets/1/${tg.serno}`, {
+      date: '2026-10-31',
+      workDays: 26,
+      remarks: 'Revised',
+      rowVer: tg.rowVer,
+      lines: [
+        { customerCode: '102-04', qty: '50' },
+        { customerCode: '912-351', qty: '1800', areas: [{ areaCd: a, qty: '1300' }] },
+      ],
+    });
+    expect(r.statusCode, r.body).toBe(200);
+    const up = r.json();
+    expect(up).toMatchObject({ qty: '1850.000', workDays: 26 });
+    expect(up.lines.map((l) => [l.customerCode, l.qty])).toEqual([
+      ['912-351', '1800.000'],
+      ['102-04', '50.000'],
+    ]);
+    expect(up.lines[0].areas.map((x) => x.qty)).toEqual(['1300.000', '500.000']);
+    expect(
+      (
+        await sm.put(`/api/v1/targets/1/${tg.serno}`, {
+          ...body,
+          month: undefined,
+          rowVer: tg.rowVer,
+        })
+      ).statusCode,
+    ).toBe(409);
+
+    const mkt = await as({ 1: ['MARKETING'] }); // target.view only
+    expect((await mkt.post('/api/v1/targets', { ...body, month: '202612' })).statusCode).toBe(403);
+    expect(
+      (await mkt.get('/api/v1/targets?month=202611')).json().items.map((x) => x.serno),
+    ).toEqual([tg.serno]);
+  });
+
+  it('BR-INC-02: slab sheets by kind; legacy rows split into slabs', async () => {
+    const sm = await as({ 1: ['SALES_MANAGER'] });
+    const r = await sm.post('/api/v1/targets/slabs', {
+      month: '202612',
+      date: '2026-11-30',
+      remarks: 'Approved by CFO',
+      slabs: [
+        { kind: 'NORMAL', pct: '75', amount: '100' },
+        { kind: 'NORMAL', pct: '95', amount: '200' },
+        { kind: 'ADDITION', pct: '100', amount: '200' },
+      ],
+    });
+    expect(r.statusCode, r.body).toBe(201);
+    expect(r.json()).toMatchObject({ month: '202612', remarks: 'Approved by CFO' });
+    expect(r.json().slabs.map((x) => [x.kind, x.pct, x.amount])).toEqual([
+      ['NORMAL', '75', '100'],
+      ['NORMAL', '95', '200'],
+      ['ADDITION', '100', '200'],
+    ]);
+    const isb = await as({ 2: ['SALES_MANAGER'] }, 2);
+    const sheets = (await isb.get('/api/v1/targets/slabs')).json().items;
+    expect(sheets.length).toBeGreaterThanOrEqual(19); // Hattar legacy sheets
+    expect(sheets.find((x) => x.month === '202601').slabs).toContainEqual({
+      kind: 'SPECIAL',
+      pct: '95',
+      amount: '200',
+    });
+  });
+});

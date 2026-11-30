@@ -1,0 +1,259 @@
+// /api/v1/targets (API_SPEC §14, TASKS P4-04): monthly targets, achievement, incentive slab sheets.
+import {
+  P,
+  zBrnch,
+  zPageQuery,
+  zSlabSheet,
+  zTargetCreate,
+  zTargetMonth,
+  zTargetUpdate,
+} from '@dcl/shared';
+import { z } from 'zod';
+import { resolveListBranches } from '../../lib/branch-scope.js';
+import { etag } from '../../lib/http.js';
+import * as svc from './service.js';
+
+const tags = ['targets'];
+const zN = z.string().nullable();
+const zParams = z.object({ brnch: zBrnch, serno: z.string().regex(/^\d{1,8}$/) });
+const zHeader = z.object({
+  brnch: z.number(),
+  serno: z.string(),
+  date: zN,
+  month: zN,
+  customerCode: zN,
+  customerName: zN,
+  remarks: zN,
+  qty: zN,
+  workDays: z.number().nullable(),
+  active: z.boolean(),
+  status: z.string(),
+  rowVer: z.number(),
+  lineCount: z.number(),
+  createdBy: zN,
+  createdOn: z.date().nullable(),
+});
+const zQtys = { qty: z.string(), additionQty: zN, specialQty: zN };
+const zTarget = zHeader.extend({
+  lines: z.array(
+    z.object({
+      lineId: z.number(),
+      customerCode: z.string(),
+      customerName: zN,
+      ...zQtys,
+      areas: z.array(z.object({ lnkno: z.number(), areaCd: z.number(), cityName: zN, ...zQtys })),
+    }),
+  ),
+});
+const zSheet = z.object({
+  percId: z.string(),
+  date: zN,
+  month: zN,
+  remarks: zN,
+  slabs: z.array(z.object({ kind: z.string(), pct: zN, amount: zN })),
+});
+
+/** @param {import('fastify').FastifyInstance} app */
+export default async function targetRoutes(app) {
+  const actor = (request) => ({
+    usrid: request.session.usrid,
+    now: app.clock.now(),
+    audit: request.ctx(),
+  });
+
+  app.get(
+    '/targets',
+    {
+      config: { permission: P.target.view },
+      schema: {
+        tags,
+        summary: 'Targets of my branches, newest month first',
+        querystring: zPageQuery.extend({
+          brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
+          month: zTargetMonth.optional(),
+        }),
+        response: {
+          200: z.object({
+            items: z.array(zHeader),
+            page: z.number(),
+            pageSize: z.number(),
+            total: z.number(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { brnch, ...rest } = request.query;
+      const branches = resolveListBranches(
+        {
+          brnch: request.session.brnch,
+          allowedBranches: await request.authz.branchesWith(P.target.view),
+        },
+        brnch,
+      );
+      return app.db.read(
+        (tx) => svc.listTargets(tx, { branches, ...rest }),
+        request.txOpts('targets.list'),
+      );
+    },
+  );
+
+  app.get(
+    '/targets/slabs',
+    {
+      config: { permission: P.target.view },
+      schema: {
+        tags,
+        summary: 'Incentive slab sheets of my branch (achievement % → amount per target kind)',
+        response: { 200: z.object({ items: z.array(zSheet) }) },
+      },
+    },
+    async (request) => ({
+      items: await app.db.read(
+        (tx) => svc.listSlabSheets(tx, request.session.brnch),
+        request.txOpts('targets.slabs'),
+      ),
+    }),
+  );
+
+  app.post(
+    '/targets/slabs',
+    {
+      config: { permission: P.target.update },
+      schema: {
+        tags,
+        summary: 'New incentive slab sheet for a target month (my branch)',
+        body: zSlabSheet,
+        response: { 201: zSheet },
+      },
+    },
+    async (request, reply) =>
+      reply
+        .status(201)
+        .send(
+          await app.db.withTx(
+            (tx) => svc.createSlabSheet(tx, actor(request), request.session.brnch, request.body),
+            request.txOpts('targets.slab-create'),
+          ),
+        ),
+  );
+
+  app.get(
+    '/targets/:brnch/:serno',
+    {
+      config: { permission: P.target.view },
+      schema: {
+        tags,
+        summary: 'One target with customer and city lines',
+        params: zParams,
+        response: { 200: zTarget },
+      },
+    },
+    async (request, reply) => {
+      const t = await app.db.read(
+        (tx) => svc.getTarget(tx, request.params.brnch, request.params.serno),
+        request.txOpts('targets.get'),
+      );
+      reply.header('etag', etag(t.rowVer));
+      return t;
+    },
+  );
+
+  app.post(
+    '/targets',
+    {
+      config: { permission: P.target.update },
+      schema: {
+        tags,
+        summary: 'New monthly target of my branch with customer (and city) lines (BR-INC-02)',
+        body: zTargetCreate,
+        response: { 201: zTarget },
+      },
+    },
+    async (request, reply) => {
+      const t = await app.db.withTx(
+        (tx) => svc.createTarget(tx, actor(request), request.session.brnch, request.body),
+        request.txOpts('targets.create'),
+      );
+      reply.header('etag', etag(t.rowVer));
+      return reply.status(201).send(t);
+    },
+  );
+
+  app.put(
+    '/targets/:brnch/:serno',
+    {
+      config: { permission: P.target.update },
+      schema: {
+        tags,
+        summary:
+          'Change a target: header and lines (update or add; lines are never deleted, set qty 0)',
+        params: zParams,
+        body: zTargetUpdate,
+        response: { 200: zTarget },
+      },
+    },
+    async (request) =>
+      app.db.withTx(
+        (tx) =>
+          svc.updateTarget(
+            tx,
+            actor(request),
+            request.params.brnch,
+            request.params.serno,
+            request.body,
+          ),
+        request.txOpts('targets.update'),
+      ),
+  );
+
+  const zPctN = z.string().nullable();
+  app.get(
+    '/targets/:brnch/:serno/achievement',
+    {
+      config: { permission: P.target.view },
+      schema: {
+        tags,
+        summary:
+          'Invoiced tons of the month vs target / addition / special per customer and city (BR-INC-02)',
+        params: zParams,
+        response: {
+          200: z.object({
+            serno: z.string(),
+            month: z.string(),
+            from: z.string(),
+            to: z.string(),
+            qty: z.string(),
+            invoicedTon: z.string(),
+            pct: zPctN,
+            lines: z.array(
+              z.object({
+                customerCode: z.string(),
+                customerName: zN,
+                ...zQtys,
+                invoicedTon: z.string(),
+                pct: zPctN,
+                pctAddition: zPctN,
+                pctSpecial: zPctN,
+                areas: z.array(
+                  z.object({
+                    areaCd: z.number(),
+                    cityName: zN,
+                    qty: z.string(),
+                    invoicedTon: z.string(),
+                    pct: zPctN,
+                  }),
+                ),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (request) =>
+      app.db.read(
+        (tx) => svc.achievement(tx, request.params.brnch, request.params.serno),
+        request.txOpts('targets.achievement'),
+      ),
+  );
+}

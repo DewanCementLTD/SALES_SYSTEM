@@ -128,3 +128,25 @@ test('P4-05: record tax withheld, add a certificate, see the outstanding per cus
   await expect(page.getByRole('row', { name: /102-04/ }).first()).toContainText('2,500.00');
   await page.screenshot({ path: `${SHOTS}/45-tax-withheld.png` });
 });
+
+test('P4-04: monthly target → achievement page; slab sheets tab', async ({ page }) => {
+  await login(page);
+  await page.goto('/accounts/targets/new');
+  await page.getByLabel('Target month (YYYYMM)').fill('203001');
+  await page.getByLabel('Working days').fill('25');
+  await page.getByRole('combobox', { name: 'Customer 1' }).click();
+  await page.getByRole('combobox', { name: 'Search customers' }).fill('102-04');
+  await page
+    .getByRole('option', { name: /102-04/ })
+    .first()
+    .click();
+  await page.getByLabel('Target (t)').fill('500');
+  await page.getByLabel('Special (t)').fill('650');
+  await page.screenshot({ path: `${SHOTS}/46-target-new.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save target' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /^Target \d+ · 203001/ })).toBeVisible();
+  await expect(page.getByText('0.000 of 500.000 t')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/47-target-achievement.png`, fullPage: true });
+  await page.goto('/accounts/targets?view=slabs');
+  await expect(page.getByRole('button', { name: 'New slab sheet' })).toBeVisible();
+});

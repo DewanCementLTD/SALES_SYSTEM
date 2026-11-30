@@ -174,6 +174,8 @@ export const DOC_TYPES = Object.freeze([
   'INC',
   'CLM', // credit limit document (CREDIT_LIMITS_F.SERNO, P1-04)
   'RSH', // city rate sheet (AREA_RATES_M.SERNO, P1-07)
+  'TGT', // monthly target (TARGET_MST.SERNO, P4-04)
+  'TPC', // target incentive slab sheet (TARGET_PERC_MST.PERC_ID, P4-04)
 ]);
 
 /** Approval document types seeded by default (BR-APR-04). */
