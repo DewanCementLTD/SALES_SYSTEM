@@ -32,6 +32,9 @@ export const zLedgerReportParams = z
   })
   .refine((v) => v.from <= v.to, { path: ['to'], message: 'The range ends before it starts' });
 
+/** R7: balances as on one date. */
+export const zAsOfParams = z.object({ brnch: zBranchParam, asOf: zIsoDate });
+
 /** R8 / R9: date range and an optional customer code range (codes compare as text, like legacy). */
 export const zCustomerRangeParams = z
   .object({
@@ -91,7 +94,7 @@ export const REPORTS = Object.freeze({
     title: 'Credit Note',
     params: zRange,
     form: ['range'],
-    built: false,
+    built: true,
     groupBy: 'Date',
   },
   r6: {
@@ -99,15 +102,15 @@ export const REPORTS = Object.freeze({
     title: 'Accumulated Debtors Summary',
     params: zRange,
     form: ['range'],
-    built: false,
+    built: true,
     groupBy: 'GL account line',
   },
   r7: {
     code: 'r7',
     title: 'List of Advances & Receivables',
-    params: zRange,
+    params: zAsOfParams,
     form: ['asOf'],
-    built: false,
+    built: true,
     groupBy: 'Customer group',
   },
   r8: {
@@ -227,6 +230,76 @@ export const BANK_RECEIPT_COLUMNS = Object.freeze([
   col('chequeNo', 'Cheque no', 'text', 30),
   col('instrument', 'Instrument', 'text', 24),
   col('amount', 'Amount', 'money', 15),
+]);
+
+/** R5 Credit Note (spec): posted credit notes by date, day totals. */
+export const CREDIT_NOTE_COLUMNS = Object.freeze([
+  col('adviceNo', 'Advice no', 'text', 11),
+  col('customer', 'Customer', 'text', 30),
+  col('type', 'Type', 'text', 18),
+  col('particular', 'Particular', 'text', 50),
+  col('amount', 'Amount', 'money', 15),
+]);
+
+/**
+ * R6 Accumulated Debtors Summary lines (spec R6) with their GL accounts. GL_MAP.ACC_CODE is 8
+ * characters and cannot hold these 10-digit codes, so they live here until Finance confirms.
+ */
+export const R6_LINES = Object.freeze([
+  { code: 'SALE_LOCAL', label: 'Sale – cement local', account: '6101010000' },
+  { code: 'SALE_EXPORT', label: 'Sale – cement export', account: '6102010000' },
+  { code: 'SALE_CLINKER', label: 'Sale – clinker', account: '6101010001' },
+  { code: 'DEBIT_ADJ', label: 'Debit adjustment', account: '2301011801' },
+  { code: 'CHEQUE_RETURN', label: 'Cheque return', account: '2901120000' },
+  { code: 'WHT', label: 'Withholding tax on invoices', account: '2407060014' },
+  { code: 'CASH', label: 'Cash collection', account: '2901110000' },
+  { code: 'CHEQUE', label: 'Cheque collection', account: '2901120000' },
+  { code: 'INCENTIVE', label: 'Incentive', account: '6401010000' },
+  { code: 'FREIGHT', label: 'Freight subsidies', account: '6501010001' },
+  { code: 'TAX_CREDIT', label: 'Tax credit allowed', account: '2407060004' },
+  { code: 'ST_WITHHELD', label: 'Credit adjustment (sales tax withheld)', account: '2301011801' },
+  { code: 'CREDIT_ADJ', label: 'Credit adjustment', account: '2301011801' },
+  // only shown when not zero
+  { code: 'TRANSFER', label: 'Balance transfers between customers', account: '', optional: true },
+  { code: 'OPENING', label: 'Opening entries (migration)', account: '', optional: true },
+  { code: 'OTHER', label: 'Other entries', account: '', optional: true },
+]);
+/** Note groups an R6_NOTE_GROUPS setting may name ("INCENTIVE:008,011;FREIGHT:002,010;…"). */
+export const R6_NOTE_GROUP_CODES = Object.freeze([
+  'INCENTIVE',
+  'FREIGHT',
+  'TAX_CREDIT',
+  'ST_WITHHELD',
+]);
+
+/** "INCENTIVE:008,011;FREIGHT:002" → Map(note type → line code). Unknown groups are ignored. */
+export function parseNoteGroups(value) {
+  const out = new Map();
+  for (const part of String(value ?? '').split(';')) {
+    const [group, codes = ''] = part.split(':').map((x) => x.trim());
+    if (!R6_NOTE_GROUP_CODES.includes(group)) continue;
+    for (const c of codes
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean))
+      out.set(c, group);
+  }
+  return out;
+}
+
+export const R6_COLUMNS = Object.freeze([
+  col('line', 'Particulars', 'text', 40),
+  col('account', 'GL account', 'text', 12),
+  col('amount', 'Amount', 'money', 17),
+]);
+
+/** R7 List of Advances & Receivables (spec). */
+export const R7_COLUMNS = Object.freeze([
+  col('customer', 'Customer', 'text', 40),
+  col('receivable', 'Receivable', 'money', 16),
+  col('advance', 'Advance', 'money', 16),
+  col('sd', 'S.D', 'money', 14),
+  col('net', 'Net', 'money', 16),
 ]);
 
 /** "01-11-2026 to 30-11-2026 · customer 912-351" — the parameter line under the title. */

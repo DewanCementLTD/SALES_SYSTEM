@@ -135,7 +135,9 @@ describe('reports (P5-01/02)', () => {
     );
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().branches).toEqual([1, 2]);
-    expect((await fm.get('/api/v1/reports/r5?from=2026-11-01&to=2026-11-30')).statusCode).toBe(409);
+    expect((await fm.get('/api/v1/reports/r12?from=2026-11-01&to=2026-11-30')).statusCode).toBe(
+      409,
+    );
 
     const list = (await mkt.get('/api/v1/reports')).json();
     expect(list.items.find((x) => x.code === 'r1')).toMatchObject({
@@ -143,7 +145,10 @@ describe('reports (P5-01/02)', () => {
       allowed: true,
       canExport: true,
     });
-    expect(list.items.find((x) => x.code === 'r5')).toMatchObject({ built: false, allowed: false });
+    expect(list.items.find((x) => x.code === 'r12')).toMatchObject({
+      built: false,
+      allowed: false,
+    });
 
     r = await mkt.post('/api/v1/reports/r1/render', {
       format: 'xlsx',
@@ -360,5 +365,155 @@ describe('reports R4, R8 (P5-04)', () => {
     expect(r8.totals.amount).toBe('925000.50');
     r = await fm.get(`/api/v1/reports/r8${q}&customerFrom=900-00`);
     expect(r.json().totals.amount).toBe('675000.50');
+  });
+});
+
+const lines = (doc) => Object.fromEntries(doc.groups[0].rows.map((r) => [r.line, r.amount]));
+const diff = (after, before, key) =>
+  dec(after[key] ?? 0)
+    .minus(before[key] ?? 0)
+    .toFixed(2);
+
+describe('reports R5, R6, R7 (P5-05)', () => {
+  it('R6: DC ledger lines by source (sales by product type, cash vs cheque, notes by type); closing = opening + lines; sale = R3', async () => {
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    const q = '?from=2026-11-01&to=2026-11-30';
+    const before = lines((await fm.get(`/api/v1/reports/r6${q}`)).json());
+    await seedInvoices();
+    await seedBrvs();
+    await t.db.withTx(async (tx) => {
+      await tx.exec(
+        `INSERT INTO CASH_CHEQUE_RECEIPTS (RECEIPT_NO, CASH_CHEQ_CD, BRNCH, COMPC, CR_DATE, CUSTOMER_CODE,
+           INST_CODE, BANK, AMOUNT, DOC_STATUS, ROW_VER)
+         VALUES (2099120007, 'Q', 1, 1, DATE '2026-11-10', '912-351', 'E', 'UBL002', 75000, 'VERIFIED', 1)`,
+      );
+      for (const [srl, type, amt] of [
+        [99999001, '008', 30000],
+        [99999002, '001', 1000],
+        [99999003, '010', 2000],
+      ])
+        await tx.exec(
+          `INSERT INTO CREDIT_NOTE (SRL_NO, DB_CR_DATE, CUSTOMER_CODE, DB_CR_CD, NOTE_TYPE, AMOUNT, COMPC, BRNCH,
+             DOC_STATUS, ROW_VER)
+           VALUES (:s, DATE '2027-01-15', '912-351', 'C', :t, :a, 1, 1, 'POSTED', 1)`,
+          { s: srl, t: type, a: amt },
+        );
+      const dc = (docType, docNo, entryKind, side, amount, extra = {}) => ({
+        brnch: 1,
+        customerCode: '912-351',
+        ledgerType: 'DC',
+        entryDate: '2026-11-15',
+        docType,
+        docNo,
+        entryKind,
+        narration: `${docType} ${docNo}`,
+        [side]: amount,
+        ...extra,
+      });
+      await ledger.post(tx, { usrid: 'test', now: t.clock.now() }, [
+        // the four November invoices of seedInvoices() that are not cancelled (R3 total 2,564,200)
+        dc('INV', '99980001', 'SALE', 'debit', '850500', { docYear: 2027 }),
+        dc('INV', '99980002', 'SALE', 'debit', '500200', { docYear: 2027 }),
+        dc('INV', '99980003', 'SALE', 'debit', '840000', { docYear: 2027 }),
+        dc('INV', '99980004', 'SALE', 'debit', '373500', { docYear: 2027 }),
+        dc('INV', '99980001', 'WHT', 'debit', '850.50', { docYear: 2027 }),
+        dc('BRV', '2099120001', 'RECEIPT', 'credit', '500000'),
+        dc('BRV', '2099120007', 'RECEIPT', 'credit', '75000'),
+        dc('BOUNCE', '2099120001', 'RETURN', 'debit', '20000'),
+        dc('CN', '99999001', 'NOTE', 'credit', '30000'),
+        dc('CN', '99999002', 'NOTE', 'credit', '1000'),
+        dc('CN', '99999003', 'NOTE', 'credit', '2000'),
+        dc('DN', '99999004', 'NOTE', 'debit', '5000'),
+        dc('TRF', '99999005', 'TRANSFER_OUT', 'debit', '7000'),
+        dc('TRF', '99999005', 'TRANSFER_IN', 'credit', '7000', { customerCode: '102-04' }),
+      ]);
+    });
+
+    const r6 = (await fm.get(`/api/v1/reports/r6${q}`)).json();
+    const after = lines(r6);
+    const delta = (k) => diff(after, before, k);
+    expect(delta('Sale – cement local')).toBe('2564200.00'); // OPC, OPCB (bulk), SRC
+    expect(delta('Sale – cement export')).toBe('0.00');
+    expect(delta('Withholding tax on invoices')).toBe('850.50');
+    expect(delta('Cheque collection')).toBe('-500000.00');
+    expect(delta('Cash collection')).toBe('-75000.00'); // instrument E (BRV_CASH_INSTRUMENTS)
+    expect(delta('Cheque return')).toBe('20000.00');
+    expect(delta('Incentive')).toBe('-30000.00'); // 008
+    expect(delta('Freight subsidies')).toBe('-2000.00'); // 010
+    expect(delta('Credit adjustment')).toBe('-1000.00'); // 001
+    expect(delta('Debit adjustment')).toBe('5000.00');
+    expect(after['Balance transfers between customers'] ?? '0.00').toBe('0.00'); // nets to zero
+    const g = r6.groups[0];
+    const sum = g.rows.reduce((a, r) => a.plus(r.amount), dec(g.opening.amount));
+    expect(sum.toFixed(2)).toBe(g.closing.amount);
+    expect(g.rows.find((r) => r.line === 'Incentive').account).toBe('6401010000');
+
+    // spec cross-check: R6 sale during the period = R3 grand total = R9 total
+    const r3 = (await fm.get(`/api/v1/reports/r3${q}`)).json();
+    expect(diff(after, before, 'Sale – cement local')).toBe(r3.totals.total);
+
+    // R5: posted credit notes by date
+    const r5 = (await fm.get('/api/v1/reports/r5?from=2027-01-15&to=2027-01-15')).json();
+    expect(r5.groups.map((x) => [x.title, x.totals.amount])).toEqual([['15-01-2027', '33000.00']]);
+    expect(r5.groups[0].rows[0]).toMatchObject({
+      adviceNo: '99999001',
+      type: '008 INSENTIVE',
+      amount: '30000.00',
+    });
+  });
+
+  it('R7: receivable / advance from the DO ledger as on a date, S.D, groups by channel report group', async () => {
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    const q = '?asOf=2026-11-30';
+    const row = (doc, code) =>
+      doc.groups
+        .flatMap((g) => g.rows.map((r) => ({ ...r, group: g.title })))
+        .find((r) => r.customer.startsWith(`${code} `));
+    const before = (await fm.get(`/api/v1/reports/r7${q}`)).json();
+    const b1 = dec(row(before, '912-351')?.net ?? 0);
+    const b2 = dec(row(before, '102-04')?.net ?? 0);
+    await t.db.withTx(async (tx) => {
+      await tx.exec(
+        `UPDATE CHANNEL_DESC SET REPORT_GROUP = 'DEALER' WHERE BRNCH = 1 AND CHANNEL_CODE = '001'`,
+      );
+      await tx.exec(
+        `INSERT INTO CREDIT_LIMITS (CUSTOMER_CODE, COMPC, BRNCH) SELECT '102-04', 1, 1 FROM DUAL
+          WHERE NOT EXISTS (SELECT 1 FROM CREDIT_LIMITS WHERE BRNCH = 1 AND CUSTOMER_CODE = '102-04')`,
+      );
+      await tx.exec(
+        `UPDATE CREDIT_LIMITS SET SECURITY = 50000 WHERE BRNCH = 1 AND CUSTOMER_CODE = '102-04'`,
+      );
+      const d = (customerCode, side, amount, entryDate) => ({
+        brnch: 1,
+        customerCode,
+        ledgerType: 'DO',
+        entryDate,
+        docType: 'DO',
+        docNo: `T${customerCode}${entryDate}`,
+        entryKind: side === 'debit' ? 'ISSUE' : 'RECEIPT',
+        narration: 'test',
+        [side]: amount,
+      });
+      await ledger.post(tx, { usrid: 'test', now: t.clock.now() }, [
+        d('912-351', 'debit', '900000000', '2026-11-20'),
+        d('102-04', 'credit', '800000000', '2026-11-21'),
+        d('102-04', 'credit', '5', '2026-12-01'), // after the date
+      ]);
+    });
+    const r7 = (await fm.get(`/api/v1/reports/r7${q}`)).json();
+    const a = row(r7, '912-351');
+    const c = row(r7, '102-04');
+    expect(a.group).toBe('Dealer');
+    expect(dec(a.net).minus(b1).toFixed(2)).toBe('900000000.00');
+    expect(a.advance).toBeNull();
+    // advance in brackets (negative), S.D owed to the customer (negative), net = sum
+    expect(c.receivable).toBeNull();
+    expect(c.sd).toBe('-50000.00');
+    expect(dec(c.net).minus(b2).toFixed(2)).toBe('-800050000.00');
+    expect(dec(c.advance).plus(c.sd).toFixed(2)).toBe(c.net);
+    // largest advance first, receivables after
+    const dealer = r7.groups.find((g) => g.title === 'Dealer');
+    expect(dealer.rows[0].customer).toMatch(/^102-04 /);
+    expect(r7.paramText).toBe('As on 30-11-2026 · Karachi');
   });
 });

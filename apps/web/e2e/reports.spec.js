@@ -64,3 +64,24 @@ test('P5-04: R4 BRV bank wise shows the bank wise block with its own header', as
   await expect(page.getByRole('columnheader', { name: 'Under clearance' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/53-report-r4.png` });
 });
+
+test('P5-05: R7 takes an as-on date; R6 shows the GL lines', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('User ID').fill(USER);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good/);
+  await page.goto('/reports/r7');
+  await page.getByLabel('As on').fill('2026-11-30');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByRole('heading', { name: /As on 30-11-2026/ })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'S.D' })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/54-report-r7.png` });
+  await page.goto('/reports/r6');
+  await page.getByLabel('From', { exact: true }).fill('2026-11-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-11-30');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByRole('cell', { name: 'Cheque collection' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Closing balance' })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/55-report-r6.png` });
+});

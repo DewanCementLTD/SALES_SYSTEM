@@ -36,6 +36,7 @@ export default function ReportPage() {
   const [p, setP] = useQueryStates({
     from: parseAsString.withDefault(monthStart()),
     to: parseAsString.withDefault(businessDate(new Date())),
+    asOf: parseAsString.withDefault(businessDate(new Date())),
     customer: parseAsString.withDefault(''),
     customerFrom: parseAsString.withDefault(''),
     customerTo: parseAsString.withDefault(''),
@@ -46,8 +47,7 @@ export default function ReportPage() {
   const [customer, setCustomer] = useState(p.customer ? { customerCode: p.customer } : null);
   const [busy, setBusy] = useState(null);
   const params = {
-    from: p.from,
-    to: p.to,
+    ...(form.includes('asOf') ? { asOf: p.asOf } : { from: p.from, to: p.to }),
     ...(p.customer ? { customer: p.customer } : {}),
     ...(p.brnch ? { brnch: p.brnch } : {}),
     ...(form.includes('customerRange') && p.customerFrom ? { customerFrom: p.customerFrom } : {}),
@@ -128,6 +128,17 @@ export default function ReportPage() {
                 />
               </div>
             </>
+          )}
+          {form.includes('asOf') && (
+            <div className="space-y-1.5">
+              <Label htmlFor="rp-asof">As on</Label>
+              <Input
+                id="rp-asof"
+                type="date"
+                value={p.asOf}
+                onChange={(e) => setP({ asOf: e.target.value })}
+              />
+            </div>
           )}
           {form.includes('customer') && (
             <div className="w-80 space-y-1.5">

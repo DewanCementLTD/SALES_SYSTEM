@@ -289,6 +289,24 @@ const DEFS = [
     perBranch: true,
   },
   {
+    key: 'BRV_CASH_INSTRUMENTS',
+    def: 'E',
+    type: 'STRING',
+    rule: 'R6',
+    descr:
+      'Instrument codes counted as cash collection in R6 (Karachi E = deposit in company bank A/C, legacy "O.L. CASH"); the rest is cheque collection. Hattar = F (migration 021). To confirm with Finance',
+    perBranch: true,
+  },
+  {
+    key: 'R6_NOTE_GROUPS',
+    def: 'INCENTIVE:008,011;FREIGHT:002,010;TAX_CREDIT:009',
+    type: 'STRING',
+    rule: 'R6',
+    descr:
+      'Credit note types per R6 line (GROUP:codes;…; groups INCENTIVE, FREIGHT, TAX_CREDIT, ST_WITHHELD); other credit notes = Credit adjustment. Codes differ per branch: Hattar = INCENTIVE:008,010;FREIGHT:002,006;TAX_CREDIT:009 (migration 021). To confirm with Finance',
+    perBranch: true,
+  },
+  {
     key: 'WORKER_HOST',
     def: '',
     type: 'STRING',

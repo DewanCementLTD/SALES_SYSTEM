@@ -5,12 +5,18 @@
 import {
   BANK_RECEIPT_COLUMNS,
   BRANCHES,
+  CHANNEL_REPORT_GROUPS,
+  CREDIT_NOTE_COLUMNS,
   CUSTOMER_SALES_COLUMNS,
   LEDGER_COLUMNS,
+  R6_COLUMNS,
+  R6_LINES,
+  R7_COLUMNS,
   REPORTS,
   TAX_SUMMARY_COLUMNS,
   dec,
   paramText,
+  parseNoteGroups,
   runningStatement,
 } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
@@ -444,8 +450,243 @@ async function bankReceipts(tx, p, branches) {
   };
 }
 
+/** R5 Credit Note: posted credit notes (legacy rows count as posted) by date, day totals. */
+async function creditNotes(tx, p, branches) {
+  const groups = [];
+  let grand = dec(0);
+  for (const brnch of branches) {
+    const rows = await tx.many(
+      `SELECT TO_CHAR(n.DB_CR_DATE, 'YYYY-MM-DD') AS D, n.SRL_NO, n.CUSTOMER_CODE, c.CUSTOMER_NAME,
+              n.NOTE_TYPE, t.DESCRIPTION AS TYPE_NAME, n.REMARKS, n.AMOUNT
+         FROM CREDIT_NOTE n
+         LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = n.BRNCH AND c.CUSTOMER_CODE = n.CUSTOMER_CODE
+         LEFT JOIN CREDIT_NOTE_TYPE t ON t.BRNCH = n.BRNCH AND t.CODE = n.NOTE_TYPE
+        WHERE n.BRNCH = :b AND n.DB_CR_CD = 'C' AND NVL(n.DOC_STATUS, 'POSTED') = 'POSTED'
+          AND n.DB_CR_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND n.DB_CR_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+        ORDER BY n.DB_CR_DATE, n.SRL_NO`,
+      { b: brnch, f: p.from, t: p.to },
+      { maxRows: REPORT_MAX_LINES + 1 },
+    );
+    if (rows.length > REPORT_MAX_LINES)
+      throw Errors.rule('R5', `More than ${REPORT_MAX_LINES} notes: choose a shorter range`);
+    const byDate = new Map();
+    for (const r of rows) {
+      if (!byDate.has(r.D)) byDate.set(r.D, []);
+      byDate.get(r.D).push(r);
+    }
+    for (const [d, items] of byDate) {
+      const day = items.reduce((a, r) => a.plus(dec(r.AMOUNT)), dec(0));
+      grand = grand.plus(day);
+      groups.push({
+        title:
+          `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}` +
+          (branches.length > 1 ? ` · ${branchName(brnch)}` : ''),
+        rows: items.map((r) => ({
+          adviceNo: String(r.SRL_NO),
+          customer: `${r.CUSTOMER_CODE} ${r.CUSTOMER_NAME ?? ''}`.trim(),
+          type: `${r.NOTE_TYPE} ${r.TYPE_NAME ?? ''}`.trim(),
+          particular: r.REMARKS ?? null,
+          amount: dec(r.AMOUNT).toFixed(2),
+        })),
+        totals: { customer: 'Day total', amount: day.toFixed(2) },
+      });
+    }
+  }
+  return {
+    columns: CREDIT_NOTE_COLUMNS,
+    groups,
+    totals: groups.length ? { customer: 'Total', amount: grand.toFixed(2) } : null,
+  };
+}
+
+/** Comma list of codes from a setting (letters / digits only). */
+async function codeList(tx, brnch, key) {
+  return String((await new SettingsReader(tx).get(brnch, key)) ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => /^[A-Z0-9]{1,3}$/.test(x));
+}
+
+/**
+ * R6 line of one group of DC-ledger rows (spec R6). Invoices by product type (E export, C clinker,
+ * the rest local), receipts by instrument (BRV_CASH_INSTRUMENTS = cash), credit notes by type
+ * (R6_NOTE_GROUPS), reversals (…_REV) stay on the line of what they reverse.
+ */
+export function r6Line(r, { productType, cash, noteGroups }) {
+  const kind = String(r.ENTRY_KIND).replace(/_REV$/, '');
+  if (r.DOC_TYPE === 'OPEN' || kind === 'OPENING') return 'OPENING';
+  if (kind === 'TRANSFER_OUT' || kind === 'TRANSFER_IN') return 'TRANSFER';
+  if (kind === 'SALE') {
+    const t = productType(r.PRODUCT_CODE);
+    return t === 'E' ? 'SALE_EXPORT' : t === 'C' ? 'SALE_CLINKER' : 'SALE_LOCAL';
+  }
+  if (kind === 'WHT') return 'WHT';
+  if (r.DOC_TYPE === 'BOUNCE' || kind === 'RETURN') return 'CHEQUE_RETURN';
+  if (kind === 'RECEIPT') return cash.includes(r.INST_CODE) ? 'CASH' : 'CHEQUE';
+  if (r.DOC_TYPE === 'DN') return 'DEBIT_ADJ';
+  if (r.DOC_TYPE === 'CN') return noteGroups.get(r.NOTE_TYPE) ?? 'CREDIT_ADJ';
+  return 'OTHER';
+}
+
+/**
+ * R6 Accumulated Debtors Summary from the DC ledger (goods dispatched): opening before `from`,
+ * one line per R6_LINES entry (amount = debit − credit, credits in brackets), closing = opening +
+ * lines — so it always agrees with R13. Sale lines equal R3 / R9 unless an invoice of the range was
+ * cancelled after it.
+ */
+async function debtorsSummary(tx, p, branches) {
+  const groups = [];
+  for (const brnch of branches) {
+    const info = await productInfo(tx, brnch);
+    const cash = await codeList(tx, brnch, 'BRV_CASH_INSTRUMENTS');
+    const noteGroups = parseNoteGroups(await new SettingsReader(tx).get(brnch, 'R6_NOTE_GROUPS'));
+    const open = await tx.one(
+      `SELECT NVL(SUM(DEBIT), 0) - NVL(SUM(CREDIT), 0) AS BAL FROM CUSTOMER_LEDGER
+        WHERE BRNCH = :b AND LEDGER_TYPE = 'DC' AND ENTRY_DATE < TO_DATE(:f, 'YYYY-MM-DD')`,
+      { b: brnch, f: p.from },
+    );
+    const rows = await tx.many(
+      // scalar lookups (MAX), never joins: a ledger row must count exactly once even if a legacy
+      // key matches more than one source row
+      `SELECT DOC_TYPE, ENTRY_KIND, PRODUCT_CODE, INST_CODE, NOTE_TYPE,
+              NVL(SUM(DEBIT), 0) - NVL(SUM(CREDIT), 0) AS AMT
+         FROM (SELECT l.DOC_TYPE, l.ENTRY_KIND, l.DEBIT, l.CREDIT,
+                      CASE WHEN l.DOC_TYPE = 'INV' THEN
+                        (SELECT MAX(i.PRODUCT_CODE) FROM SALES_INVOICE i WHERE i.BRNCH = l.BRNCH
+                            AND i.INVOICE_YEAR = l.DOC_YEAR AND TO_CHAR(i.INVOICE_NO) = l.DOC_NO) END AS PRODUCT_CODE,
+                      CASE WHEN l.DOC_TYPE IN ('BRV', 'BOUNCE') THEN
+                        (SELECT MAX(r.INST_CODE) FROM CASH_CHEQUE_RECEIPTS r WHERE r.BRNCH = l.BRNCH
+                            AND r.CASH_CHEQ_CD = 'Q' AND TO_CHAR(r.RECEIPT_NO) = l.DOC_NO) END AS INST_CODE,
+                      CASE WHEN l.DOC_TYPE = 'CN' THEN
+                        (SELECT MAX(n.NOTE_TYPE) FROM CREDIT_NOTE n WHERE n.BRNCH = l.BRNCH
+                            AND n.DB_CR_CD = 'C' AND TO_CHAR(n.SRL_NO) = l.DOC_NO) END AS NOTE_TYPE
+                 FROM CUSTOMER_LEDGER l
+                WHERE l.BRNCH = :b AND l.LEDGER_TYPE = 'DC'
+                  AND l.ENTRY_DATE >= TO_DATE(:f, 'YYYY-MM-DD')
+                  AND l.ENTRY_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1)
+        GROUP BY DOC_TYPE, ENTRY_KIND, PRODUCT_CODE, INST_CODE, NOTE_TYPE`,
+      { b: brnch, f: p.from, t: p.to },
+    );
+    const ctx = {
+      productType: (code) => info.product.get(code)?.type ?? null,
+      cash,
+      noteGroups,
+    };
+    const sums = new Map(R6_LINES.map((l) => [l.code, dec(0)]));
+    for (const r of rows) {
+      const line = r6Line(r, ctx);
+      sums.set(line, sums.get(line).plus(dec(r.AMT)));
+    }
+    const opening = dec(open?.BAL ?? 0);
+    const closing = [...sums.values()].reduce((a, v) => a.plus(v), opening);
+    groups.push({
+      title: branches.length > 1 ? branchName(brnch) : 'Debtors',
+      opening: { line: 'Opening balance', amount: opening.toFixed(2) },
+      rows: R6_LINES.filter((l) => !l.optional || !sums.get(l.code).isZero()).map((l) => ({
+        line: l.label,
+        account: l.account || null,
+        amount: sums.get(l.code).toFixed(2),
+      })),
+      closing: { line: 'Closing balance', amount: closing.toFixed(2) },
+    });
+  }
+  return { columns: R6_COLUMNS, groups, totals: null };
+}
+
+/**
+ * R7 List of Advances & Receivables as on a date: DO-ledger balance per customer (positive =
+ * receivable, negative = advance in brackets), S.D = current security deposit credit
+ * (CREDIT_LIMITS.SECURITY, credit type E) shown as owed to the customer (negative), net =
+ * receivable + advance + S.D. Groups = CHANNEL_DESC.REPORT_GROUP of the customer's channel
+ * (not yet filled → "No report group"); largest advance first, then receivables.
+ */
+async function advancesReceivables(tx, p, branches) {
+  const groups = [];
+  const all = { receivable: dec(0), advance: dec(0), sd: dec(0) };
+  const order = [...CHANNEL_REPORT_GROUPS.map((g) => g.value), ''];
+  const label = (v) => CHANNEL_REPORT_GROUPS.find((g) => g.value === v)?.label ?? 'No report group';
+  for (const brnch of branches) {
+    const rows = await tx.many(
+      `SELECT c.CUSTOMER_CODE, c.CUSTOMER_NAME, NVL(ch.REPORT_GROUP, ' ') AS RG,
+              NVL(b.BAL, 0) AS BAL, NVL(cl.SECURITY, 0) AS SD
+         FROM CUSTOMER_INFO c
+         LEFT JOIN CHANNEL_DESC ch ON ch.BRNCH = c.BRNCH AND ch.CHANNEL_CODE = c.CHANNEL_CODE
+         LEFT JOIN (SELECT CUSTOMER_CODE, NVL(SUM(DEBIT), 0) - NVL(SUM(CREDIT), 0) AS BAL
+                      FROM CUSTOMER_LEDGER
+                     WHERE BRNCH = :b AND LEDGER_TYPE = 'DO' AND ENTRY_DATE < TO_DATE(:d, 'YYYY-MM-DD') + 1
+                     GROUP BY CUSTOMER_CODE) b ON b.CUSTOMER_CODE = c.CUSTOMER_CODE
+         LEFT JOIN CREDIT_LIMITS cl ON cl.BRNCH = c.BRNCH AND cl.CUSTOMER_CODE = c.CUSTOMER_CODE
+        WHERE c.BRNCH = :b AND (NVL(b.BAL, 0) <> 0 OR NVL(cl.SECURITY, 0) <> 0)`,
+      { b: brnch, d: p.asOf },
+      { maxRows: REPORT_MAX_LINES + 1 },
+    );
+    if (rows.length > REPORT_MAX_LINES)
+      throw Errors.rule('R7', `More than ${REPORT_MAX_LINES} customers`);
+    const byGroup = new Map();
+    for (const r of rows) {
+      const g = String(r.RG).trim();
+      if (!byGroup.has(g)) byGroup.set(g, []);
+      byGroup.get(g).push({ ...r, bal: dec(r.BAL), sd: dec(r.SD).negated() });
+    }
+    for (const g of order.filter((x) => byGroup.has(x))) {
+      const items = byGroup
+        .get(g)
+        .sort(
+          (a, b) =>
+            (a.bal.isNeg() ? 0 : 1) - (b.bal.isNeg() ? 0 : 1) ||
+            (a.bal.isNeg() ? a.bal.comparedTo(b.bal) : b.bal.comparedTo(a.bal)) ||
+            a.CUSTOMER_CODE.localeCompare(b.CUSTOMER_CODE),
+        );
+      const t = { receivable: dec(0), advance: dec(0), sd: dec(0) };
+      const out = items.map((x) => {
+        const rec = x.bal.isNeg() ? dec(0) : x.bal;
+        const adv = x.bal.isNeg() ? x.bal : dec(0);
+        t.receivable = t.receivable.plus(rec);
+        t.advance = t.advance.plus(adv);
+        t.sd = t.sd.plus(x.sd);
+        return {
+          customer: `${x.CUSTOMER_CODE} ${x.CUSTOMER_NAME ?? ''}`.trim(),
+          receivable: rec.isZero() ? null : rec.toFixed(2),
+          advance: adv.isZero() ? null : adv.toFixed(2),
+          sd: x.sd.isZero() ? null : x.sd.toFixed(2),
+          net: x.bal.plus(x.sd).toFixed(2),
+        };
+      });
+      for (const k of Object.keys(all)) all[k] = all[k].plus(t[k]);
+      groups.push({
+        title: label(g) + (branches.length > 1 ? ` · ${branchName(brnch)}` : ''),
+        rows: out,
+        totals: {
+          customer: 'Group total',
+          receivable: t.receivable.toFixed(2),
+          advance: t.advance.toFixed(2),
+          sd: t.sd.toFixed(2),
+          net: t.receivable.plus(t.advance).plus(t.sd).toFixed(2),
+        },
+      });
+    }
+  }
+  const net = all.receivable.plus(all.advance).plus(all.sd);
+  return {
+    columns: R7_COLUMNS,
+    groups,
+    totals: groups.length
+      ? {
+          customer: net.isNeg() ? 'Net payable' : 'Net receivable',
+          receivable: all.receivable.toFixed(2),
+          advance: all.advance.toFixed(2),
+          sd: all.sd.toFixed(2),
+          net: net.toFixed(2),
+        }
+      : null,
+  };
+}
+
 const BUILDERS = {
   r1: (tx, p, br) => ledgerReport(tx, 'DO', p, br),
+  r5: (tx, p, br) => creditNotes(tx, p, br),
+  r6: (tx, p, br) => debtorsSummary(tx, p, br),
+  r7: (tx, p, br) => advancesReceivables(tx, p, br),
   r4: (tx, p, br) => brvBankWise(tx, p, br),
   r8: (tx, p, br) => bankReceipts(tx, p, br),
   r2: (tx, p, br) => taxSummary(tx, 'r2', p, br),
