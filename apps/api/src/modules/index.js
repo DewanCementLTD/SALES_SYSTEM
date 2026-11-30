@@ -20,6 +20,7 @@ import outboxRoutes from './outbox/routes.js';
 import permitRoutes from './permits/routes.js';
 import plantRoutes from './plant/routes.js';
 import pricingRoutes from './pricing/routes.js';
+import reportRoutes from './reports/routes.js';
 import roleRoutes from './roles/routes.js';
 import settingsRoutes from './settings/routes.js';
 import srfRoutes from './srf/routes.js';
@@ -60,4 +61,5 @@ export async function registerModules(app) {
   await app.register(incentiveRoutes, { prefix: '/api/v1' });
   await app.register(taxWithheldRoutes, { prefix: '/api/v1' });
   await app.register(targetRoutes, { prefix: '/api/v1' });
+  await app.register(reportRoutes, { prefix: '/api/v1' });
 }

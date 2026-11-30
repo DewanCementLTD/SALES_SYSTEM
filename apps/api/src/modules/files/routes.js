@@ -22,6 +22,7 @@ export const FILE_PERMISSION = {
   FH_DELIVERY_CHALLAN: P.dc.print,
   SALES_INVOICE: P.invoice.print,
   CREDIT_NOTE: P.note.print,
+  REPORT: P.report.export, // report PDF / Excel (P5-01)
 };
 
 /** @param {import('fastify').FastifyInstance} app */

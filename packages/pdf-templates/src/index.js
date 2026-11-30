@@ -9,6 +9,7 @@ import deliveryChallan from './delivery-challan.js';
 import deliveryOrder from './delivery-order.js';
 import orderConfirmation from './order-confirmation.js';
 import permit from './permit.js';
+import report from './report.js';
 import salesInvoice from './sales-invoice.js';
 import { footerTemplate, page } from './letterhead.js';
 
@@ -16,6 +17,7 @@ export { html, raw, escapeHtml } from './html.js';
 export { page, footerTemplate, BASE_CSS } from './letterhead.js';
 export { qrSvg, barcodeSvg } from './codes.js';
 export { CRF_CLAUSES } from './contract-review.js';
+export { cellText } from './report.js';
 
 /**
  * Layout check page: letterhead, a table, a signed QR and a barcode (used by the PDF self-test
@@ -80,6 +82,7 @@ export const TEMPLATES = {
   'sales-invoice': salesInvoice,
   'order-confirmation': orderConfirmation,
   permit,
+  report,
 };
 
 /** Render a registered template to HTML. */

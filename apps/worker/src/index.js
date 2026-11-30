@@ -19,6 +19,7 @@ import { systemClock } from '@dcl/shared';
 import { createSmsDriver } from './drivers/sms.js';
 import { createEmailDriver } from './drivers/email.js';
 import { waLink } from './drivers/whatsapp.js';
+import { createExcelProcessor } from './excel.js';
 import { closeBrowser, createPdfProcessor } from './pdf.js';
 
 const config = loadConfig({ ...process.env, DB_POOL_MAX: process.env.WORKER_DB_POOL_MAX ?? '6' });
@@ -78,6 +79,8 @@ const processors = {
     clock: systemClock,
     log,
   }),
+  // report Excel files (P5-01)
+  excel: createExcelProcessor({ db, storageDir: config.STORAGE_DIR, clock: systemClock, log }),
   sms: async (job) => {
     const { recipient, payload, eventType } = job.data;
     const text = payload?.text ?? `DCL: ${eventType}`;

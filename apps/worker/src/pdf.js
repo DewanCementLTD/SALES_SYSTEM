@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { buildReport } from '@dcl/api/modules/reports/service';
 import { renderTemplate } from '@dcl/pdf-templates';
 import { chromium } from 'playwright';
 
@@ -51,15 +52,23 @@ export async function renderPdf({ html, footer }) {
  * Save a PDF under STORAGE_DIR/pdf/YYYY/MM/<uuid>.pdf and record it in ATTACHMENT.
  * @param {import('@dcl/api/lib/oracle/db').Db} db
  */
-export async function storePdf(
+export function storePdf(db, f) {
+  return storeFile(db, { ...f, mime: 'application/pdf', ext: 'pdf' });
+}
+
+/**
+ * Save a file under STORAGE_DIR/<ext>/YYYY/MM/<uuid>.<ext> and record it in ATTACHMENT.
+ * @param {import('@dcl/api/lib/oracle/db').Db} db
+ */
+export async function storeFile(
   db,
-  { buffer, brnch, entity, entityKey, fileName, storageDir, by, now },
+  { buffer, brnch, entity, entityKey, fileName, storageDir, by, now, mime, ext },
 ) {
   const rel = path.join(
-    'pdf',
+    ext,
     String(now.getFullYear()),
     String(now.getMonth() + 1).padStart(2, '0'),
-    `${randomUUID()}.pdf`,
+    `${randomUUID()}.${ext}`,
   );
   const abs = path.resolve(storageDir, rel);
   await mkdir(path.dirname(abs), { recursive: true });
@@ -70,9 +79,10 @@ export async function storePdf(
       const id = await tx.nextId('SEQ_ATTACHMENT');
       await tx.exec(
         `INSERT INTO ATTACHMENT (ATT_ID, BRNCH, ENTITY, ENTITY_KEY, FILE_NAME, MIME_TYPE, SIZE_BYTES, STORAGE_PATH, SHA256, UPLOADED_BY, UPLOADED_ON)
-         VALUES (:id, :b, :e, :k, :f, 'application/pdf', :sz, :p, :sha, :ub, :now)`,
+         VALUES (:id, :b, :e, :k, :f, :mime, :sz, :p, :sha, :ub, :now)`,
         {
           id,
+          mime,
           b: brnch,
           e: entity,
           k: String(entityKey),
@@ -86,18 +96,29 @@ export async function storePdf(
       );
       return id;
     },
-    { usrid: by, action: 'pdf.store' },
+    { usrid: by, action: `${ext}.store` },
+  );
+}
+
+/** Report document of a render job (P5-01): built now, with the branches allowed when queued. */
+export function reportData(db, report, now) {
+  return db.read(
+    (tx) => buildReport(tx, report.code, report.params, { branches: report.branches, now }),
+    { usrid: 'worker', action: `report.${report.code}` },
   );
 }
 
 /**
- * BullMQ processor for the `pdf` queue. Outbox payload: { template, data, entity, entityKey, fileName }.
+ * BullMQ processor for the `pdf` queue. Outbox payload: { template, data, entity, entityKey,
+ * fileName }, or { report: { code, params, branches }, entity, entityKey, fileName } (P5-01).
  */
 export function createPdfProcessor({ db, storageDir, qrSecret, clock, log }) {
   return async (job) => {
     const { payload, brnch, outboxId } = job.data;
     const now = clock.now();
-    const doc = await renderTemplate(payload.template, payload.data, { runAt: now, qrSecret });
+    const doc = payload.report
+      ? await renderTemplate('report', await reportData(db, payload.report, now), { runAt: now })
+      : await renderTemplate(payload.template, payload.data, { runAt: now, qrSecret });
     const buffer = await renderPdf(doc);
     const attId = await storePdf(db, {
       buffer,

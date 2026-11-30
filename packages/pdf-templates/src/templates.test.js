@@ -359,3 +359,37 @@ describe('sales tax invoice print (BR-TAX-08, BR-QR-04)', () => {
     expect(c.html).toContain('class="watermark"><span>CANCELLED');
   });
 });
+
+describe('report template (P5-01)', () => {
+  it('landscape letterhead, parameter line, group, opening/lines/closing, money in brackets when negative', async () => {
+    const doc = {
+      code: 'r1',
+      title: 'Customer Ledger (DO Based)',
+      legacyCode: 'CLDOB',
+      paramText: '01-11-2026 to 30-11-2026 · Karachi',
+      branches: [1],
+      columns: [
+        { key: 'date', header: 'Doc date', kind: 'date' },
+        { key: 'narration', header: 'Narration', kind: 'text' },
+        { key: 'running', header: 'Amount', kind: 'money' },
+      ],
+      groups: [
+        {
+          title: '102-04 <S.B. CEMENT>',
+          opening: { narration: 'Opening balance', running: '0.00' },
+          rows: [{ date: '2026-11-21', narration: 'BRV # 227009002', running: '-25000.00' }],
+          closing: { narration: 'Closing balance', running: '-25000.00' },
+        },
+      ],
+      totals: null,
+    };
+    const out = await renderTemplate('report', doc, { runAt: new Date('2026-11-30T05:00:00Z') });
+    expect(out.title).toBe('R1 Customer Ledger (DO Based) (CLDOB)');
+    expect(out.html).toContain('size: A4 landscape');
+    expect(out.html).toContain('01-11-2026 to 30-11-2026 · Karachi');
+    expect(out.html).toContain('102-04 &lt;S.B. CEMENT&gt;');
+    expect(out.html).toContain('21-11-2026');
+    expect(out.html).toContain('(25,000.00)');
+    expect(out.footer).toContain('System generated');
+  });
+});
