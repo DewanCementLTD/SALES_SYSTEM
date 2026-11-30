@@ -14,7 +14,12 @@ export async function reportWorkbook(doc) {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
   const cols = doc.columns;
-  ws.columns = cols.map((c) => ({ key: c.key, width: c.width ?? 14 }));
+  // a group may bring its own columns (a second block, e.g. R4 bank totals): widest per position
+  const sets = [cols, ...doc.groups.filter((g) => g.columns).map((g) => g.columns)];
+  const n = Math.max(...sets.map((x) => x.length));
+  ws.columns = Array.from({ length: n }, (_, i) => ({
+    width: Math.max(...sets.map((x) => x[i]?.width ?? (x[i] ? 14 : 0))),
+  }));
   ws.addRow([`Dewan Cement Limited · ${doc.code.toUpperCase()} ${doc.title}`]).font = {
     bold: true,
     size: 13,
@@ -24,11 +29,15 @@ export async function reportWorkbook(doc) {
     `System generated ${new Date(doc.generatedAt).toLocaleString('en-GB', { timeZone: 'Asia/Karachi' })}`,
   ]);
   ws.addRow([]);
-  const head = ws.addRow(cols.map((c) => c.header));
-  head.font = { bold: true };
-  head.eachCell((cell) => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F6' } };
-  });
+  const header = (cs) => {
+    const row = ws.addRow(cs.map((c) => c.header));
+    row.font = { bold: true };
+    row.eachCell((cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF2F6' } };
+    });
+    return row;
+  };
+  const head = header(cols);
   ws.views = [{ state: 'frozen', ySplit: head.number }];
 
   const value = (c, v) => {
@@ -37,9 +46,9 @@ export async function reportWorkbook(doc) {
     if (c.kind === 'date') return new Date(`${v}T00:00:00Z`);
     return String(v);
   };
-  const add = (r, style) => {
-    const row = ws.addRow(cols.map((c) => value(c, r[c.key])));
-    cols.forEach((c, i) => {
+  const add = (r, style, cs = cols) => {
+    const row = ws.addRow(cs.map((c) => value(c, r[c.key])));
+    cs.forEach((c, i) => {
       const cell = row.getCell(i + 1);
       if (FORMAT[c.kind]) cell.numFmt = FORMAT[c.kind];
       if (c.kind === 'date') cell.numFmt = 'dd-mm-yyyy';
@@ -52,10 +61,12 @@ export async function reportWorkbook(doc) {
     const t = ws.addRow([g.title]);
     t.font = { bold: true };
     t.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF6F8FA' } };
-    if (g.opening) add(g.opening, 'italic');
-    for (const r of g.rows) add(r);
-    if (g.totals) add(g.totals, 'bold');
-    if (g.closing) add(g.closing, 'italic');
+    const cs = g.columns ?? cols;
+    if (g.columns) header(cs);
+    if (g.opening) add(g.opening, 'italic', cs);
+    for (const r of g.rows) add(r, undefined, cs);
+    if (g.totals) add(g.totals, 'bold', cs);
+    if (g.closing) add(g.closing, 'italic', cs);
   }
   if (doc.totals) add(doc.totals, 'bold');
   if (!doc.groups.length) ws.addRow(['Nothing in this range.']);

@@ -98,7 +98,7 @@ Legend: **Deps** = tasks that must be done first · **Rules** = BUSINESS_RULES I
 - [x] **P5-01 Report framework** — parameter schemas, on-screen JSON grid (virtualised), PDF/Excel render jobs, letterhead, branch merge permission. API §16. ✔ 30 Nov 2026 — `packages/shared/src/reports.js` (registry, params, common document shape), `modules/reports` (run, render job, job status), template `report` (landscape letterhead), worker Excel processor (exceljs 4.4.0, same version as the API), `components/reports/report-grid.jsx` (virtualised), Reports and report pages with PDF / Excel
 - [x] **P5-02 R1 & R13 ledgers** (CLDOB, CLDCB) from CUSTOMER_LEDGER. ✔ 30 Nov 2026 — one customer or all with movement / opening; totals per customer and overall. Legacy history appears once the opening ledger is built (P6-03)
 - [x] **P5-03 R2, R3, R9** from SALES_INVOICE (+ cross-check test: R3 total = R6 sale = R9 total). ✔ 30 Nov 2026 — R3 = R9 tested; R6 side of the check comes with P5-05. Product type from PRODUCT_DESC_T.PRODUCT_TYPE (B bulk, L local, E export, C clinker…).
-- [ ] **P5-04 R4, R8** from BRV (bank columns by short code; under clearance vs online).
+- [x] **P5-04 R4, R8** from BRV (bank columns by short code; under clearance vs online). ✔ 30 Nov 2026 — under clearance = instrument in BRV_CLEARING_INSTRUMENTS (per branch, migration 020 for Hattar; to confirm with Finance) and not cleared; report groups may carry their own columns (R4 bank-wise block).
 - [ ] **P5-05 R5** credit notes; **R6** accumulated debtors with GL_MAP lines; **R7** advances & receivables (groups by channel report group, S.D column).
 - [ ] **P5-06 R10** outstanding DOs; **R11** permit vs dispatch (bilty, DM).
 - [ ] **P5-07 R12** Sales Analysis (7 blocks, merge).

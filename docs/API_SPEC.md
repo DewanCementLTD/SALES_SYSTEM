@@ -431,6 +431,8 @@ Built 30 Nov 2026 (P5-01 framework, P5-02 R1 / R13): `GET /reports` → R1–R13
 
 Built 30 Nov 2026 (P5-03): R2 / R3 / R9 from SALES_INVOICE (every status except CANCELLED, by INVOICE_DATE). R2 and R3 (`from`, `to`) group by product type (PRODUCT_TYPE of the product's latest PRODUCT_DESC_T period, in PRODUCT_TYPE.ORD_BY order) → product: qty, Value Ex-F.E.D, F.E.D, Value Inc F.E.D (= Ex + FED), sales tax, total, rate per ton, FED and sales tax per ton. R2 is on the retail price (Ex-FED = RETAIL_VALUE_EXCL, total = MARKET_VALUE, rate = MRP); R3 is what the customer is invoiced (Ex-FED = VALUE_EXCL, total = SALE_PROCEEDS). R9 (`from`, `to`, optional `customerFrom` / `customerTo`, text compare): customer → product, tons, sale proceeds, average per ton, sub total per customer. R3 grand total = R9 total (test).
 
+Built 30 Nov 2026 (P5-04): R4 / R8 from CASH_CHEQUE_RECEIPTS (BRVs VERIFIED or CLEARED; entered-only, bounced and cancelled ones are out; by CR_DATE). R4 block 1: groups Online / Under clearance → BRV date, one money column per deposit bank short code (COMPANY_BANK.ABBR, key `b_<abbr>`) + total; Under clearance = instrument in setting BRV_CLEARING_INSTRUMENTS (per branch) and not CLEARED yet (status today). Block 2 is a group `Bank wise` with its own `columns` (bank, online, clearing, total); its totals row is the grand total, `totals` is null. A group may carry its own `columns` in any report (grid, PDF and Excel show a header row for it). R8 (`from`, `to`, optional `customerFrom` / `customerTo`): groups by date (day total) → receipt no, customer, bank, account no (COMPANY_BANK.ACCOUNT), cheque no, instrument (code + name), amount; grand total.
+
 ## 17. Health & ops
 
 | Method | Path            | Notes                              |

@@ -280,6 +280,15 @@ const DEFS = [
     perBranch: true,
   },
   {
+    key: 'BRV_CLEARING_INSTRUMENTS',
+    def: 'A,C,D,O,Z',
+    type: 'STRING',
+    rule: 'R4',
+    descr:
+      'Instrument codes that need bank clearing (cheque, draft, pay order…): such a BRV shows as "Under clearance" in R4 until it is cleared. Codes differ per branch: Hattar = A,C,D,E,O (migration 020). To confirm with Finance',
+    perBranch: true,
+  },
+  {
     key: 'WORKER_HOST',
     def: '',
     type: 'STRING',

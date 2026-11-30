@@ -56,4 +56,29 @@ describe('report Excel (P5-01)', () => {
     expect(line.getCell(5).numFmt).toBe('#,##0.00;(#,##0.00)');
     expect(ws.getCell('G11').value).toBe(454000); // closing
   });
+
+  it('a group with its own columns (second block) gets its own header row', async () => {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(
+      await reportWorkbook({
+        ...doc,
+        code: 'r4',
+        groups: [
+          {
+            title: 'Bank wise',
+            columns: [
+              { key: 'bank', header: 'Bank', kind: 'text', width: 12 },
+              { key: 'total', header: 'Total', kind: 'money', width: 16 },
+            ],
+            rows: [{ bank: 'UB1', total: '600000.00' }],
+          },
+        ],
+      }),
+    );
+    const ws = wb.getWorksheet('R4');
+    expect(ws.getCell('A6').value).toBe('Bank wise');
+    expect(ws.getRow(7).values.slice(1)).toEqual(['Bank', 'Total']);
+    expect(ws.getCell('B8').value).toBe(600000);
+    expect(ws.getCell('B8').numFmt).toBe('#,##0.00;(#,##0.00)');
+  });
 });

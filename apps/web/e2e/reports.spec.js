@@ -44,3 +44,23 @@ test('P5-03: R9 customer-wise sales takes a customer range', async ({ page }) =>
   await expect(page.getByRole('columnheader', { name: 'Avg. price / ton' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/52-report-r9.png` });
 });
+
+test('P5-04: R4 BRV bank wise shows the bank wise block with its own header', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('User ID').fill(USER);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good/);
+  await page.goto('/reports/r4');
+  await page.getByLabel('From', { exact: true }).fill('2026-09-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-09-30');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByRole('heading', { name: /01-09-2026 to 30-09-2026/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: 'Online', exact: true })).toBeVisible();
+  await page
+    .getByRole('table')
+    .locator('.overflow-auto')
+    .evaluate((el) => (el.scrollTop = 1e6));
+  await expect(page.getByRole('columnheader', { name: 'Under clearance' })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/53-report-r4.png` });
+});

@@ -10,6 +10,12 @@ import * as svc from './service.js';
 
 const tags = ['reports'];
 const zCode = z.object({ code: z.enum(/** @type {[string, ...string[]]} */ (REPORT_CODES)) });
+const zColumn = z.object({
+  key: z.string(),
+  header: z.string(),
+  kind: z.string(),
+  width: z.number().optional(),
+});
 const zDoc = z.object({
   code: z.string(),
   title: z.string(),
@@ -18,17 +24,11 @@ const zDoc = z.object({
   paramText: z.string(),
   branches: z.array(z.number()),
   generatedAt: z.string(),
-  columns: z.array(
-    z.object({
-      key: z.string(),
-      header: z.string(),
-      kind: z.string(),
-      width: z.number().optional(),
-    }),
-  ),
+  columns: z.array(zColumn),
   groups: z.array(
     z.object({
       title: z.string(),
+      columns: z.array(zColumn).optional(),
       opening: z.record(z.string(), z.unknown()).optional(),
       rows: z.array(z.record(z.string(), z.unknown())),
       totals: z.record(z.string(), z.unknown()).nullable().optional(),

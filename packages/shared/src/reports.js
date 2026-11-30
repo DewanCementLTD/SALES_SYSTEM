@@ -83,7 +83,7 @@ export const REPORTS = Object.freeze({
     title: 'BRV Bank Wise',
     params: zRange,
     form: ['range'],
-    built: false,
+    built: true,
     groupBy: 'Receipt type → date × bank',
   },
   r5: {
@@ -115,7 +115,7 @@ export const REPORTS = Object.freeze({
     title: 'Bank Receipts',
     params: zCustomerRangeParams,
     form: ['range', 'customerRange'],
-    built: false,
+    built: true,
     groupBy: 'Date',
   },
   r9: {
@@ -216,6 +216,17 @@ export const CUSTOMER_SALES_COLUMNS = Object.freeze([
   col('qty', 'Quantity M.Ton', 'qty', 14),
   col('amount', 'Amount', 'money', 17),
   col('avg', 'Avg. price / ton', 'money', 13),
+]);
+
+/** R8 Bank Receipts (spec): one line per BRV, grouped by date. */
+export const BANK_RECEIPT_COLUMNS = Object.freeze([
+  col('receiptNo', 'Receipt no', 'text', 12),
+  col('customer', 'Customer', 'text', 30),
+  col('bank', 'Bank', 'text', 22),
+  col('accountNo', 'Account no', 'text', 16),
+  col('chequeNo', 'Cheque no', 'text', 30),
+  col('instrument', 'Instrument', 'text', 24),
+  col('amount', 'Amount', 'money', 15),
 ]);
 
 /** "01-11-2026 to 30-11-2026 · customer 912-351" — the parameter line under the title. */
