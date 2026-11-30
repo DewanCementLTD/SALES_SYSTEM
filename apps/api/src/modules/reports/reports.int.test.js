@@ -1,5 +1,6 @@
 // Report framework + R1 / R13 ledgers (TASKS P5-01/02). SALES_NEW, rolled back.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { dec, invoiceTax } from '@dcl/shared';
 import { Client, buildTestApp, createUser } from '../../../test/helpers/app.js';
 import * as ledger from '../ledger/service.js';
 
@@ -134,7 +135,7 @@ describe('reports (P5-01/02)', () => {
     );
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json().branches).toEqual([1, 2]);
-    expect((await fm.get('/api/v1/reports/r2?from=2026-11-01&to=2026-11-30')).statusCode).toBe(409);
+    expect((await fm.get('/api/v1/reports/r4?from=2026-11-01&to=2026-11-30')).statusCode).toBe(409);
 
     const list = (await mkt.get('/api/v1/reports')).json();
     expect(list.items.find((x) => x.code === 'r1')).toMatchObject({
@@ -142,7 +143,7 @@ describe('reports (P5-01/02)', () => {
       allowed: true,
       canExport: true,
     });
-    expect(list.items.find((x) => x.code === 'r2')).toMatchObject({ built: false, allowed: false });
+    expect(list.items.find((x) => x.code === 'r4')).toMatchObject({ built: false, allowed: false });
 
     r = await mkt.post('/api/v1/reports/r1/render', {
       format: 'xlsx',
@@ -168,5 +169,123 @@ describe('reports (P5-01/02)', () => {
       error: null,
     });
     expect((await fm.get(`/api/v1/jobs/${jobId}`)).statusCode).toBe(404); // not my job
+  });
+});
+
+/** November invoices via the tax calculator: 912-351 OPC ×2 + OPCB, 102-04 SRC, one cancelled, one in December. */
+async function seedInvoices() {
+  await t.db.withTx(async (tx) => {
+    const gp = await tx.nextId('SEQ_GATE_PASS');
+    const now = t.clock.now();
+    await tx.exec(
+      `INSERT INTO GATE_PASS (GP_ID, BRNCH, COMPC, STATUS, ROUTE, PACKING_TYPE, VEHICLE_NO, GATE_IN_ON,
+         GATE_IN_BY, CREATED_ON, ROW_VER)
+       VALUES (:gp, 1, 1, 'EXITED', 'DO', 'BAG', 'TKN-1', :now, 'test', :now, 1)`,
+      { gp, now },
+    );
+    let no = 99980000;
+    for (const [cust, prod, qty, mrp, rate, status, day] of [
+      ['912-351', 'OPC', '35', '30272', '24300', 'FBR_ACCEPTED', '2026-11-03'],
+      ['912-351', 'OPC', '20.5', '30272', '24400', 'FINAL', '2026-11-10'],
+      ['912-351', 'OPCB', '40', '23703', '21000', 'FINAL', '2026-11-12'],
+      ['102-04', 'SRC', '15', '30272', '24900', 'FINAL', '2026-11-20'],
+      ['102-04', 'SRC', '50', '30272', '24900', 'CANCELLED', '2026-11-21'],
+      ['102-04', 'SRC', '70', '30272', '24900', 'FINAL', '2026-12-01'], // after the range
+    ]) {
+      no += 1;
+      const x = invoiceTax({
+        qtyTon: qty,
+        mrpPerTon: mrp,
+        stPct: '18',
+        fedPerTon: '4000',
+        ratePerTon: rate,
+      });
+      await tx.exec(
+        `INSERT INTO SALES_INVOICE (INVOICE_ID, BRNCH, COMPC, INVOICE_YEAR, INVOICE_NO, INVOICE_DATE, STATUS,
+           GP_ID, SRC_KIND, CUSTOMER_CODE, PRODUCT_CODE, QTY_BASIS, QTY_TON, RATE_INCL, RETAIL_VALUE_EXCL,
+           FED_PER_TON, FED_AMT, RETAIL_VALUE, ST_PCT, ST_AMT, FURTHER_TAX_PCT, FURTHER_TAX_AMT, MARKET_VALUE,
+           SALE_PROCEEDS, VALUE_EXCL, RATE_EXCL, WHT_PCT, WHT_AMT, TOTAL_COLLECTABLE, CREATED_BY, CREATED_ON,
+           ROW_VER)
+         VALUES (SEQ_SALES_INVOICE.NEXTVAL, 1, 1, 2027, :no, :d, :st, :gp, 'DC', :c, :p, 'NET_WEIGHT', :q,
+           :rate, :rx, 4000, :fed, :rv, 18, :sta, 0, 0, :mv, :sp, :vx, :rex, 0, 0, :sp, 'test', :now, 1)`,
+        {
+          no,
+          d: new Date(`${day}T10:00:00+05:00`),
+          st: status,
+          gp,
+          c: cust,
+          p: prod,
+          q: qty,
+          rate,
+          rx: x.retailExcl,
+          fed: x.fed,
+          rv: x.retailValue,
+          sta: x.salesTax,
+          mv: x.taxInclusiveValue,
+          sp: x.saleProceeds,
+          vx: x.valueExcl,
+          rex: x.rateExclPerTon,
+          now,
+        },
+      );
+    }
+  });
+}
+
+describe('reports R2, R3, R9 (P5-03)', () => {
+  it('R2 / R3 group by product type with FED and sales tax per ton; R9 by customer; R3 total = R9 total', async () => {
+    await seedInvoices();
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    const q = '?from=2026-11-01&to=2026-11-30';
+
+    let r = await fm.get(`/api/v1/reports/r3${q}`);
+    expect(r.statusCode, r.body).toBe(200);
+    const r3 = r.json();
+    const types = r3.groups.map((g) => g.title);
+    expect(types).toEqual(['Local Bulk', 'Local']); // PRODUCT_TYPE order (B before L)
+    const opc = r3.groups[1].rows.find((x) => x.product.startsWith('OPC '));
+    // 35 t @ 24,300 + 20.5 t @ 24,400 = 850,500 + 500,200; FED 4,000 / t; ST 4,617.76 / t
+    expect(opc).toMatchObject({
+      qty: '55.500',
+      fed: '222000.00',
+      salesTax: '256285.68',
+      total: '1350700.00',
+      fedPerTon: '4000.00',
+      stPerTon: '4617.76',
+    });
+    expect(dec(opc.valueExFed).plus(opc.fed).plus(opc.salesTax).toFixed(2)).toBe(opc.total);
+    expect(r3.totals).toMatchObject({ qty: '110.500', total: '2564200.00' }); // cancelled + December out
+
+    r = await fm.get(`/api/v1/reports/r2${q}`);
+    const r2 = r.json();
+    const opc2 = r2.groups[1].rows.find((x) => x.product.startsWith('OPC '));
+    // retail: MRP 30,272 × 55.5 = 1,680,096; same FED and sales tax as R3
+    expect(opc2).toMatchObject({
+      qty: '55.500',
+      fed: '222000.00',
+      salesTax: '256285.68',
+      rate: '30272.00',
+    });
+    expect(dec(opc2.valueIncFed).plus(opc2.salesTax).toFixed(2)).toBe(opc2.total);
+
+    r = await fm.get(`/api/v1/reports/r9${q}`);
+    expect(r.statusCode, r.body).toBe(200);
+    const r9 = r.json();
+    const g = r9.groups.find((x) => x.title.startsWith('912-351'));
+    expect(g.rows.map((x) => [x.product.split(' ')[0], x.qty, x.amount, x.avg])).toEqual([
+      ['OPC', '55.500', '1350700.00', '24336.94'],
+      ['OPCB', '40.000', '840000.00', '21000.00'],
+    ]);
+    expect(g.totals).toMatchObject({ qty: '95.500', amount: '2190700.00' });
+    expect(r9.totals.amount).toBe(r3.totals.total); // spec R3: grand total = R9 total
+    expect(r9.totals.qty).toBe(r3.totals.qty);
+
+    // customer range keeps only 102-04
+    r = await fm.get(`/api/v1/reports/r9${q}&customerFrom=100-00&customerTo=199-99`);
+    expect(r.json().groups.map((x) => x.title.slice(0, 6))).toEqual(['102-04']);
+    expect(r.json().paramText).toContain('customers 100-00 to 199-99');
+    expect(
+      (await fm.get(`/api/v1/reports/r9${q}&customerFrom=500&customerTo=100`)).statusCode,
+    ).toBe(400);
   });
 });

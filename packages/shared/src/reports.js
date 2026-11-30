@@ -32,6 +32,21 @@ export const zLedgerReportParams = z
   })
   .refine((v) => v.from <= v.to, { path: ['to'], message: 'The range ends before it starts' });
 
+/** R8 / R9: date range and an optional customer code range (codes compare as text, like legacy). */
+export const zCustomerRangeParams = z
+  .object({
+    brnch: zBranchParam,
+    from: zIsoDate,
+    to: zIsoDate,
+    customerFrom: z.string().trim().max(11).optional(),
+    customerTo: z.string().trim().max(11).optional(),
+  })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'The range ends before it starts' })
+  .refine((v) => !v.customerFrom || !v.customerTo || v.customerFrom <= v.customerTo, {
+    path: ['customerTo'],
+    message: 'The customer range ends before it starts',
+  });
+
 /**
  * @typedef {{ code: string, title: string, legacyCode?: string, params: z.ZodTypeAny,
  *   form: ('range'|'customer'|'asOf'|'customerRange')[], built: boolean, groupBy: string }} ReportDef
@@ -52,7 +67,7 @@ export const REPORTS = Object.freeze({
     title: 'Sales Tax Summary (MRP Base)',
     params: zRange,
     form: ['range'],
-    built: false,
+    built: true,
     groupBy: 'Product type → product',
   },
   r3: {
@@ -60,7 +75,7 @@ export const REPORTS = Object.freeze({
     title: 'Product wise Invoice Summary',
     params: zRange,
     form: ['range'],
-    built: false,
+    built: true,
     groupBy: 'Product type → product',
   },
   r4: {
@@ -98,7 +113,7 @@ export const REPORTS = Object.freeze({
   r8: {
     code: 'r8',
     title: 'Bank Receipts',
-    params: zRange,
+    params: zCustomerRangeParams,
     form: ['range', 'customerRange'],
     built: false,
     groupBy: 'Date',
@@ -107,9 +122,9 @@ export const REPORTS = Object.freeze({
     code: 'r9',
     title: 'Customer Wise Sales Summary (Dispatches)',
     legacyCode: 'CWSS',
-    params: zRange,
+    params: zCustomerRangeParams,
     form: ['range', 'customerRange'],
-    built: false,
+    built: true,
     groupBy: 'Customer → product',
   },
   r10: {
@@ -165,12 +180,53 @@ export const LEDGER_COLUMNS = Object.freeze([
   { key: 'running', header: 'Amount', kind: 'money', width: 16 },
 ]);
 
+const col = (key, header, kind, width) => ({ key, header, kind, width });
+
+/** R2 / R3 (spec): one row per product, grouped by product type; per-ton FED and sales tax. */
+export const TAX_SUMMARY_COLUMNS = Object.freeze({
+  r2: Object.freeze([
+    col('product', 'Product', 'text', 30),
+    col('qty', 'Qty (tons)', 'qty', 13),
+    col('valueExFed', 'Value Ex-F.E.D', 'money', 16),
+    col('fed', 'F.E.D', 'money', 15),
+    col('valueIncFed', 'Value Inc F.E.D', 'money', 16),
+    col('salesTax', 'Sales tax', 'money', 15),
+    col('total', 'Total', 'money', 16),
+    col('rate', 'M.R.P / ton', 'money', 11),
+    col('fedPerTon', 'F.E.D / ton', 'money', 10),
+    col('stPerTon', 'S.T / ton', 'money', 10),
+  ]),
+  r3: Object.freeze([
+    col('product', 'Product', 'text', 30),
+    col('qty', 'Qty (tons)', 'qty', 13),
+    col('valueExFed', 'Value Ex-F.E.D', 'money', 16),
+    col('fed', 'F.E.D', 'money', 15),
+    col('valueIncFed', 'Value Inc F.E.D', 'money', 16),
+    col('salesTax', 'Sales tax', 'money', 15),
+    col('total', 'Sale proceeds', 'money', 16),
+    col('rate', 'Rate / ton', 'money', 11),
+    col('fedPerTon', 'F.E.D / ton', 'money', 10),
+    col('stPerTon', 'S.T / ton', 'money', 10),
+  ]),
+});
+
+/** R9 (spec): customer → product, tons, sale proceeds, average price per ton. */
+export const CUSTOMER_SALES_COLUMNS = Object.freeze([
+  col('product', 'Product', 'text', 40),
+  col('qty', 'Quantity M.Ton', 'qty', 14),
+  col('amount', 'Amount', 'money', 17),
+  col('avg', 'Avg. price / ton', 'money', 13),
+]);
+
 /** "01-11-2026 to 30-11-2026 · customer 912-351" — the parameter line under the title. */
 export function paramText(p, extra = []) {
   const d = (s) => (s ? `${s.slice(8, 10)}-${s.slice(5, 7)}-${s.slice(0, 4)}` : '');
   return [
     p.from && p.to ? `${d(p.from)} to ${d(p.to)}` : p.asOf ? `As on ${d(p.asOf)}` : null,
     p.customer ? `customer ${p.customer}` : null,
+    p.customerFrom || p.customerTo
+      ? `customers ${p.customerFrom || 'first'} to ${p.customerTo || 'last'}`
+      : null,
     ...extra,
   ]
     .filter(Boolean)

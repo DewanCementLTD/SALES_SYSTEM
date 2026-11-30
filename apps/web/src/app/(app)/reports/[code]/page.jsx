@@ -37,8 +37,11 @@ export default function ReportPage() {
     from: parseAsString.withDefault(monthStart()),
     to: parseAsString.withDefault(businessDate(new Date())),
     customer: parseAsString.withDefault(''),
+    customerFrom: parseAsString.withDefault(''),
+    customerTo: parseAsString.withDefault(''),
     brnch: parseAsString.withDefault(''),
   });
+  const form = def?.form ?? [];
   const [run, setRun] = useState(null); // params of the last run
   const [customer, setCustomer] = useState(p.customer ? { customerCode: p.customer } : null);
   const [busy, setBusy] = useState(null);
@@ -47,6 +50,8 @@ export default function ReportPage() {
     to: p.to,
     ...(p.customer ? { customer: p.customer } : {}),
     ...(p.brnch ? { brnch: p.brnch } : {}),
+    ...(form.includes('customerRange') && p.customerFrom ? { customerFrom: p.customerFrom } : {}),
+    ...(form.includes('customerRange') && p.customerTo ? { customerTo: p.customerTo } : {}),
   };
   const doc = useQuery({
     queryKey: ['reports', code, run],
@@ -63,7 +68,6 @@ export default function ReportPage() {
       setBusy(null);
     }
   };
-  const form = def?.form ?? [];
 
   return (
     <>
@@ -152,6 +156,30 @@ export default function ReportPage() {
                 )}
               </div>
             </div>
+          )}
+          {form.includes('customerRange') && (
+            <>
+              <div className="space-y-1.5">
+                <Label htmlFor="rp-cf">Customer from</Label>
+                <Input
+                  id="rp-cf"
+                  className="w-32"
+                  placeholder="first"
+                  value={p.customerFrom}
+                  onChange={(e) => setP({ customerFrom: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="rp-ct">Customer to</Label>
+                <Input
+                  id="rp-ct"
+                  className="w-32"
+                  placeholder="last"
+                  value={p.customerTo}
+                  onChange={(e) => setP({ customerTo: e.target.value })}
+                />
+              </div>
+            </>
           )}
           {list.data?.canMerge && (
             <div className="space-y-1.5">
