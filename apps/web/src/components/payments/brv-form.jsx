@@ -349,9 +349,7 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
             disabled={ro}
             className="mt-4 grid gap-4 rounded-lg border bg-secondary/30 p-3 md:grid-cols-3"
           >
-            <legend className="px-1 text-sm font-semibold text-brand-navy">
-              Cheque / transfer
-            </legend>
+            <legend className="px-1 text-sm font-semibold text-heading">Cheque / transfer</legend>
             <Field label="Cheque / reference #" htmlFor="chequeNo" error={err('chequeNo')}>
               <Input id="chequeNo" {...register('chequeNo')} />
             </Field>
@@ -488,7 +486,7 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
           </dl>
           {brv && (
             <div className="mt-4">
-              <h3 className="mb-2 text-sm font-semibold text-brand-navy">Timeline</h3>
+              <h3 className="mb-2 text-sm font-semibold text-heading">Timeline</h3>
               <Timeline brv={brv} />
             </div>
           )}

@@ -315,7 +315,7 @@ export function OcView({ oc, can, mine, command, onChanged }) {
               </div>
               <div className="rounded-lg bg-primary/10 p-3">
                 <div className="text-xs text-muted-foreground">Total net value</div>
-                <div className="text-xl font-semibold tabular-nums text-brand-navy">
+                <div className="text-xl font-semibold tabular-nums text-heading">
                   {fmtPKR(live.value)}
                 </div>
                 <div className="text-[11px] text-muted-foreground">
@@ -681,7 +681,7 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                     </SelectContent>
                   </Select>
                   <Button
-                    className="w-full bg-brand-orange hover:bg-brand-orange/90"
+                    className="w-full"
                     disabled={!doType || !!busy}
                     onClick={() =>
                       run('confirm', () => command('confirm', { doType })).catch(() => {})

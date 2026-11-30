@@ -1,22 +1,27 @@
-// Page building blocks in the mockup style: breadcrumb, icon tile + large title, white cards,
-// status pills, problem alerts.
+// Page building blocks in the DCL_Sales look (30 Nov 2026): breadcrumb, large title, white
+// panels with a header rule, status pills, problem alerts.
 import { AlertTriangle, ChevronRight, Home } from 'lucide-react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
-export function PageHeader({ icon: Icon, title, subtitle, crumbs = [], actions }) {
+// `icon` is still accepted (pages pass it) but no longer drawn: the DCL_Sales headers have none
+export function PageHeader({ title, subtitle, crumbs = [], actions }) {
   return (
-    <div className="mb-6">
+    <div className="mb-5">
       <nav
         aria-label="Breadcrumb"
-        className="mb-3 flex items-center gap-1.5 text-sm text-muted-foreground"
+        className="mb-3.5 flex items-center gap-1.5 text-xs text-muted-foreground"
       >
         <Link href="/" className="hover:text-foreground" aria-label="Home">
-          <Home className="size-4" aria-hidden="true" />
+          <Home className="size-3.5" aria-hidden="true" />
         </Link>
+        <span className="flex items-center gap-1.5">
+          <ChevronRight className="size-3" aria-hidden="true" />
+          Sales Module
+        </span>
         {crumbs.map((c, i) => (
           <span key={`${i}-${c.label}`} className="flex items-center gap-1.5">
-            <ChevronRight className="size-3.5" aria-hidden="true" />
+            <ChevronRight className="size-3" aria-hidden="true" />
             {c.href && i < crumbs.length - 1 ? (
               <Link href={c.href} className="hover:text-foreground">
                 {c.label}
@@ -29,17 +34,12 @@ export function PageHeader({ icon: Icon, title, subtitle, crumbs = [], actions }
           </span>
         ))}
       </nav>
-      <div className="flex flex-wrap items-center gap-4">
-        {Icon && (
-          <div className="grid size-12 place-items-center rounded-xl border bg-white text-brand-navy shadow-xs">
-            <Icon className="size-6" aria-hidden="true" />
-          </div>
-        )}
+      <div className="flex flex-wrap items-start gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold tracking-tight text-brand-navy md:text-[28px]">
+          <h1 className="text-2xl font-bold tracking-[-0.025em] text-heading md:text-[27px]">
             {title}
           </h1>
-          {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+          {subtitle && <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
@@ -49,15 +49,15 @@ export function PageHeader({ icon: Icon, title, subtitle, crumbs = [], actions }
 
 export function Section({ title, icon: Icon, actions, children, className, bodyClassName }) {
   return (
-    <section className={cn('rounded-xl border bg-card shadow-xs', className)}>
+    <section className={cn('min-w-0 rounded-[11px] border bg-card shadow-card', className)}>
       {(title || actions) && (
-        <header className="flex items-center gap-3 border-b px-5 py-3.5">
-          {Icon && <Icon className="size-5 text-brand-navy" aria-hidden="true" />}
-          <h2 className="flex-1 text-lg font-semibold text-brand-navy">{title}</h2>
+        <header className="flex min-h-[55px] items-center gap-3 border-b px-4 py-3">
+          {Icon && <Icon className="size-[18px] text-heading" aria-hidden="true" />}
+          <h2 className="flex-1 text-[15px] font-bold text-heading">{title}</h2>
           {actions}
         </header>
       )}
-      <div className={cn('p-5', bodyClassName)}>{children}</div>
+      <div className={cn('p-4', bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -92,7 +92,7 @@ export function StatusBadge({ status, tone, children, className }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-semibold',
+        'inline-flex items-center rounded-full border border-transparent px-2.5 py-0.5 text-[11px] font-bold',
         TONES[t],
         className,
       )}

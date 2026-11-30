@@ -84,7 +84,7 @@ function Matrix({ role, permissions, onSaved }) {
           return (
             <fieldset key={mod} className="rounded-lg border p-3">
               <legend className="sr-only">{mod}</legend>
-              <label className="mb-2 flex items-center gap-2 border-b pb-2 text-sm font-semibold capitalize text-brand-navy">
+              <label className="mb-2 flex items-center gap-2 border-b pb-2 text-sm font-semibold capitalize text-heading">
                 <Checkbox
                   checked={all}
                   onCheckedChange={(v) => perms.forEach((p) => toggle(p.key, Boolean(v)))}
@@ -143,7 +143,7 @@ export default function RolesPage() {
                   onClick={() => setCode(r.code)}
                   className={cn(
                     'flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm hover:bg-muted',
-                    r.code === role?.code && 'bg-brand-sky font-semibold text-brand-navy',
+                    r.code === role?.code && 'bg-brand-sky font-semibold text-heading',
                   )}
                 >
                   <span>

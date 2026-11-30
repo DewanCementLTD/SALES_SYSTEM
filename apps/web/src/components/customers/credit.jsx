@@ -235,7 +235,7 @@ export function CreditTab({ c }) {
         </form>
       )}
       <div>
-        <h3 className="mb-2 font-semibold text-brand-navy">Credit Limit documents</h3>
+        <h3 className="mb-2 font-semibold text-heading">Credit Limit documents</h3>
         <CreditDocuments
           docs={d?.documents ?? []}
           onChanged={() => qc.invalidateQueries({ queryKey: key })}

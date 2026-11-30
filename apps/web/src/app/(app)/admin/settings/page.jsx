@@ -138,11 +138,11 @@ export default function SettingsPage() {
           <Table>
             <TableHeader className="bg-secondary/70">
               <TableRow>
-                <TableHead className="font-semibold text-brand-navy">Setting</TableHead>
-                <TableHead className="font-semibold text-brand-navy">Value</TableHead>
-                <TableHead className="font-semibold text-brand-navy">Source</TableHead>
-                <TableHead className="font-semibold text-brand-navy">Rule</TableHead>
-                <TableHead className="font-semibold text-brand-navy">Changed</TableHead>
+                <TableHead className="font-semibold text-heading">Setting</TableHead>
+                <TableHead className="font-semibold text-heading">Value</TableHead>
+                <TableHead className="font-semibold text-heading">Source</TableHead>
+                <TableHead className="font-semibold text-heading">Rule</TableHead>
+                <TableHead className="font-semibold text-heading">Changed</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

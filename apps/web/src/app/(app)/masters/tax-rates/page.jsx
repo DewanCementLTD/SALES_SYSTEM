@@ -341,7 +341,7 @@ function ProductTab() {
       )}
       {(pending.data?.items ?? []).length > 0 && (
         <div>
-          <h3 className="mb-2 font-semibold text-brand-navy">Waiting for approval</h3>
+          <h3 className="mb-2 font-semibold text-heading">Waiting for approval</h3>
           <ul className="space-y-1 text-sm">
             {pending.data.items.map((p) => (
               <li key={p.requestId}>

@@ -29,7 +29,7 @@ function greeting(d = new Date()) {
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
-function Kpi({ icon: Icon, label, value, hint, href, tone = 'bg-brand-sky text-brand-navy' }) {
+function Kpi({ icon: Icon, label, value, hint, href, tone = 'bg-brand-sky text-heading' }) {
   const body = (
     <div className="flex items-center gap-4 rounded-xl border bg-card p-5 shadow-xs transition-colors hover:border-ring/40">
       <div className={`grid size-12 place-items-center rounded-xl ${tone}`}>
@@ -37,7 +37,7 @@ function Kpi({ icon: Icon, label, value, hint, href, tone = 'bg-brand-sky text-b
       </div>
       <div className="min-w-0">
         <div className="text-sm text-muted-foreground">{label}</div>
-        <div className="text-2xl font-bold text-brand-navy">{value}</div>
+        <div className="text-2xl font-bold text-heading">{value}</div>
         {hint && <div className="truncate text-xs text-muted-foreground">{hint}</div>}
       </div>
     </div>
@@ -131,7 +131,7 @@ export default function HomePage() {
                 ) : (
                   <Circle className="size-5 text-muted-foreground/50" aria-hidden="true" />
                 )}
-                <span className="w-8 font-semibold text-brand-navy">{p}</span>
+                <span className="w-8 font-semibold text-heading">{p}</span>
                 <span className="flex-1 text-sm">{PHASE_NAMES[p]}</span>
                 {p === 'P0' && <StatusBadge tone="info">In review</StatusBadge>}
               </li>

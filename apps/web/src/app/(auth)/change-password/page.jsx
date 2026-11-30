@@ -63,11 +63,11 @@ export default function ChangePasswordPage() {
     <div className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-md rounded-xl border bg-card p-8 shadow-sm">
         <div className="mb-6 flex items-center gap-3">
-          <div className="grid size-11 place-items-center rounded-xl bg-brand-sky text-brand-navy">
+          <div className="grid size-11 place-items-center rounded-xl bg-brand-sky text-heading">
             <KeyRound className="size-5" aria-hidden="true" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-brand-navy">Change password</h1>
+            <h1 className="text-xl font-bold text-heading">Change password</h1>
             <p className="text-sm text-muted-foreground">Required before you continue.</p>
           </div>
         </div>

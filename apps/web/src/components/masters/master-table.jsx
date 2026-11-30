@@ -246,10 +246,7 @@ export function MasterTable({ def }) {
         )}
         <div className="flex-1" />
         {canCreate && (
-          <Button
-            onClick={() => setEditing('new')}
-            className="bg-brand-orange hover:bg-brand-orange/90"
-          >
+          <Button onClick={() => setEditing('new')}>
             <Plus className="size-4" /> New {def.singular.toLowerCase()}
           </Button>
         )}

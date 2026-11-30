@@ -64,7 +64,7 @@ export function BalancePanel({ brnch, code, canLedger }) {
             <div
               className={cn(
                 'text-2xl font-semibold tabular-nums',
-                Number(b.available) < 0 ? 'text-destructive' : 'text-brand-navy',
+                Number(b.available) < 0 ? 'text-destructive' : 'text-heading',
               )}
             >
               {fmtPKR(b.available, { brackets: true })}

@@ -25,7 +25,7 @@ export function RequestCard({ r }) {
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold text-brand-navy">{docLabel(r.docType)}</span>
+          <span className="font-semibold text-heading">{docLabel(r.docType)}</span>
           <StatusBadge status={r.status} />
           {r.levels > 1 && (
             <span className="text-xs text-muted-foreground">

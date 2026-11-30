@@ -367,7 +367,7 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
           </table>
           {permit?.adjustments?.length > 0 && (
             <div className="mt-4">
-              <h3 className="mb-1 text-sm font-semibold text-brand-navy">Quantity adjustments</h3>
+              <h3 className="mb-1 text-sm font-semibold text-heading">Quantity adjustments</h3>
               <ul className="space-y-1 text-sm">
                 {permit.adjustments.map((x) => (
                   <li key={x.serno}>
@@ -435,7 +435,6 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
             )}
             {permit && mine && status === 'DRAFT' && can('permit.issue') && (
               <Button
-                className="bg-brand-orange hover:bg-brand-orange/90"
                 disabled={!!busy}
                 onClick={() => run('issue', () => command('issue')).catch(() => {})}
               >

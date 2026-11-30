@@ -196,11 +196,7 @@ export default function RepricingPage() {
             Preview
           </Button>
           {result?.toHold > 0 && s.can('do.reprice') && (
-            <Button
-              className="bg-brand-orange hover:bg-brand-orange/90"
-              disabled={!!busy}
-              onClick={() => run('apply')}
-            >
+            <Button disabled={!!busy} onClick={() => run('apply')}>
               {busy === 'apply' ? (
                 <Loader2 className="size-4 animate-spin" />
               ) : (

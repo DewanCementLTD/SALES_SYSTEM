@@ -432,7 +432,7 @@ export default function CustomerDetailPage() {
                 </TabsContent>
               ))}
               <TabsContent value="blocks">
-                <h3 className="mb-2 font-semibold text-brand-navy">Block history</h3>
+                <h3 className="mb-2 font-semibold text-heading">Block history</h3>
                 {c.blocks.history.length === 0 ? (
                   <p className="text-sm text-muted-foreground">Never blocked in the new system.</p>
                 ) : (
@@ -450,7 +450,7 @@ export default function CustomerDetailPage() {
                 )}
                 {c.blocks.legacyGroups.length > 0 && (
                   <>
-                    <h3 className="mb-2 mt-5 font-semibold text-brand-navy">
+                    <h3 className="mb-2 mt-5 font-semibold text-heading">
                       Legacy block groups (read-only)
                     </h3>
                     <div className="flex flex-wrap gap-2">

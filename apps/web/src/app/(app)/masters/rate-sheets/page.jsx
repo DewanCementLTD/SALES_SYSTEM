@@ -119,7 +119,7 @@ function SheetView({ brnch, serno }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-lg font-semibold text-brand-navy">
+        <h2 className="text-lg font-semibold text-heading">
           Sheet {sheet.serno} · {fmtDate(sheet.date)}
         </h2>
         {badge(sheet.status)}

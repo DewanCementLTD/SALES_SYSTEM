@@ -42,8 +42,11 @@ export function SidebarNav({ onNavigate }) {
     });
 
   return (
-    <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4">
-      <ul className="space-y-1">
+    <nav aria-label="Main" className="flex-1 overflow-y-auto px-2.5 pb-5">
+      <div className="mx-2.5 mb-2.5 mt-4 text-[9px] font-extrabold tracking-[0.2em] text-sidebar-muted">
+        WORKSPACE
+      </div>
+      <ul className="space-y-0.5">
         {groups.map((g) => {
           const Icon = g.icon;
           const single = g.items.length === 1 && g.id === 'home';
@@ -58,12 +61,12 @@ export function SidebarNav({ onNavigate }) {
                   onClick={onNavigate}
                   aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-[15px] font-medium text-sidebar-foreground transition-colors hover:bg-white/5 hover:text-white',
+                    'flex items-center gap-3 rounded-[5px] px-3 py-2.5 text-[13px] font-semibold text-sidebar-foreground transition-colors hover:bg-white/10 hover:text-white',
                     isActive &&
-                      'bg-sidebar-active text-white before:absolute before:inset-y-1 before:left-0 before:w-1 before:rounded-r before:bg-brand-orange',
+                      'bg-gradient-to-r from-[#007e99b8] to-[#0f7293ad] !pl-[9px] border-l-[3px] border-brand-orange text-white',
                   )}
                 >
-                  <Icon className="size-5 shrink-0" aria-hidden="true" />
+                  <Icon className="size-[17px] shrink-0" aria-hidden="true" />
                   {item.label === 'Dashboard' ? 'Dashboard' : g.label}
                 </Link>
               </li>
@@ -77,11 +80,11 @@ export function SidebarNav({ onNavigate }) {
                 onClick={() => toggle(g.id)}
                 aria-expanded={expanded}
                 className={cn(
-                  'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-[15px] font-medium text-sidebar-foreground transition-colors hover:bg-white/5 hover:text-white',
+                  'flex w-full items-center gap-3 rounded-[5px] px-3 py-2.5 text-left text-[13px] font-semibold text-sidebar-foreground transition-colors hover:bg-white/10 hover:text-white',
                   isActiveGroup && 'text-white',
                 )}
               >
-                <Icon className="size-5 shrink-0" aria-hidden="true" />
+                <Icon className="size-[17px] shrink-0" aria-hidden="true" />
                 <span className="flex-1">{g.label}</span>
                 <ChevronRight
                   className={cn('size-4 transition-transform', expanded && 'rotate-90')}
@@ -89,7 +92,7 @@ export function SidebarNav({ onNavigate }) {
                 />
               </button>
               {expanded && (
-                <ul className="mb-1 ml-5 mt-0.5 space-y-0.5 border-l border-sidebar-border pl-3">
+                <ul className="mb-1 ml-[21px] mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2">
                   {g.items.map((item) => {
                     const isActive = active?.item.href === item.href;
                     const planned = !BUILT_PHASES.has(item.phase) && !item.built;
@@ -100,9 +103,9 @@ export function SidebarNav({ onNavigate }) {
                           onClick={onNavigate}
                           aria-current={isActive ? 'page' : undefined}
                           className={cn(
-                            'relative flex items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm text-sidebar-foreground/85 transition-colors hover:bg-white/5 hover:text-white',
+                            'flex items-center justify-between gap-2 rounded-[5px] px-3 py-2 text-[12.5px] font-medium text-sidebar-foreground/85 transition-colors hover:bg-white/10 hover:text-white',
                             isActive &&
-                              'bg-sidebar-active font-medium text-white before:absolute before:inset-y-1 before:-left-[13px] before:w-1 before:rounded-r before:bg-brand-orange',
+                              'bg-gradient-to-r from-[#007e99b8] to-[#0f7293ad] !pl-[9px] border-l-[3px] border-brand-orange text-white font-semibold',
                           )}
                         >
                           <span className="truncate">{item.label}</span>
@@ -127,11 +130,12 @@ export function SidebarNav({ onNavigate }) {
 
 export function Sidebar() {
   return (
-    <aside className="hidden w-64 shrink-0 flex-col bg-gradient-to-b from-brand-navy to-brand-navy-deep lg:flex">
+    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col bg-[linear-gradient(168deg,#0c2849,#0b2846_70%,#102a49)] shadow-[4px_0_15px_rgb(24_51_75/10%)] lg:flex dark:bg-[linear-gradient(168deg,#091e36,#0a1f38_70%,#0c223b)]">
       <BrandBlock />
       <SidebarNav />
-      <div className="border-t border-sidebar-border px-5 py-3 text-[11px] text-sidebar-foreground/60">
-        DCL Sales &amp; Dispatch · P4
+      <div className="mx-3 border-t border-sidebar-border px-1 py-3 text-[10.5px] leading-relaxed text-sidebar-muted">
+        <strong className="block text-xs text-sidebar-foreground">DCL Sales &amp; Dispatch</strong>
+        Karachi (.1) · Hattar (.2) · P5
       </div>
     </aside>
   );

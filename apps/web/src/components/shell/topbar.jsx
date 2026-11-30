@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { BrandBlock } from './brand';
 import { SidebarNav } from './sidebar';
+import { ThemeToggle } from './theme-toggle';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -85,7 +86,7 @@ function BranchSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className="h-10 gap-2 bg-white"
+          className="h-10 gap-2 bg-card"
           disabled={sw.isPending}
           data-testid="branch-switcher"
         >
@@ -119,7 +120,7 @@ function FiscalYearSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"
-          className="hidden h-10 gap-2 bg-white md:inline-flex"
+          className="hidden h-10 gap-2 bg-card md:inline-flex"
           disabled={sw.isPending}
         >
           <CalendarDays className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -308,7 +309,7 @@ function UserMenu() {
 export function Topbar({ onOpenSearch }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   return (
-    <header className="sticky top-0 z-30 flex h-[68px] items-center gap-3 border-b bg-white/95 px-4 backdrop-blur lg:px-6">
+    <header className="sticky top-0 z-30 flex h-[66px] items-center gap-3 border-b bg-card/95 px-4 backdrop-blur lg:px-6">
       <Button
         variant="ghost"
         size="icon"
@@ -319,7 +320,7 @@ export function Topbar({ onOpenSearch }) {
         <Menu className="size-5" aria-hidden="true" />
       </Button>
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-72 border-0 bg-brand-navy p-0 text-white">
+        <SheetContent side="left" className="w-72 gap-0 border-0 bg-sidebar p-0 text-white">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <BrandBlock />
           <SidebarNav onNavigate={() => setMobileOpen(false)} />
@@ -329,10 +330,10 @@ export function Topbar({ onOpenSearch }) {
       <button
         type="button"
         onClick={onOpenSearch}
-        className="hidden h-10 w-full max-w-md items-center gap-3 rounded-lg border bg-white px-3 text-sm text-muted-foreground shadow-xs hover:border-ring/50 md:flex"
+        className="hidden h-[38px] w-full max-w-[340px] min-w-0 items-center gap-2.5 rounded-lg border bg-muted/60 px-3 text-[13px] text-muted-foreground hover:border-ring/50 md:flex"
       >
         <Search className="size-4" aria-hidden="true" />
-        <span className="flex-1 text-left">Search customers, orders, invoices…</span>
+        <span className="flex-1 truncate text-left">Search customers, orders, invoices…</span>
         <kbd className="rounded border bg-muted px-1.5 py-0.5 text-[11px] font-medium">Ctrl K</kbd>
       </button>
       <Button
@@ -348,6 +349,7 @@ export function Topbar({ onOpenSearch }) {
       <div className="ml-auto flex items-center gap-2">
         <BranchSwitcher />
         <FiscalYearSwitcher />
+        <ThemeToggle className="hidden sm:inline-flex" />
         <ApprovalsBadge />
         <NotificationsBell />
         <UserMenu />

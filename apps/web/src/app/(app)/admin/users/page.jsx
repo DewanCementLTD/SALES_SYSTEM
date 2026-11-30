@@ -160,10 +160,7 @@ export default function UsersPage() {
         subtitle="Accounts, branches and roles. Every change is audited."
         crumbs={[{ label: 'Admin' }, { label: 'Users' }]}
         actions={
-          <Button
-            onClick={() => setNewOpen(true)}
-            className="bg-brand-orange hover:bg-brand-orange-hover"
-          >
+          <Button onClick={() => setNewOpen(true)}>
             <Plus className="size-4" aria-hidden="true" /> New user
           </Button>
         }

@@ -1,53 +1,105 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
-/* DCL design tokens, taken from the SALES_UI mockups (pages 1–7):
-   navy sidebar, teal primary actions, orange main call-to-action, light blue-grey canvas,
-   white cards with soft borders, status pills in green / amber / red. */
+/* DCL design tokens, taken from the DCL_Sales frontend (github.com/MuradHuzaifaSiddiqui/DCL_Sales,
+   adopted 30 Nov 2026): navy sidebar with the plant photo, blue primary buttons, teal confirm
+   actions, orange accents, light blue-grey canvas, white cards; dark theme with the same roles. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
-  --radius: 0.625rem;
+  color-scheme: light;
+  --radius: 0.7rem;
 
-  --brand-navy: #0c2744;
-  --brand-navy-deep: #081c33;
-  --brand-navy-soft: #16385c;
-  --brand-orange: #f26b1d;
-  --brand-orange-hover: #dc5c12;
-  --brand-teal: #0e6a76;
-  --brand-teal-hover: #0b5862;
-  --brand-sky: #e7f1f8;
+  --brand-navy: #092747;
+  --brand-navy-deep: #0b2846;
+  --brand-navy-soft: #11365a;
+  --brand-blue: #0d4e9d;
+  --brand-blue-2: #086fa6;
+  --brand-orange: #f46c12;
+  --brand-orange-hover: #dc5c0c;
+  --brand-teal: #007f91;
+  --brand-teal-hover: #04748e;
+  --brand-sky: #eaf3fb;
+  --heading: #0f2849;
 
-  --background: #f2f5f9;
-  --foreground: #0f1f33;
+  --background: #f2f6fb;
+  --foreground: #122947;
   --card: #ffffff;
-  --card-foreground: #0f1f33;
+  --card-foreground: #122947;
   --popover: #ffffff;
-  --popover-foreground: #0f1f33;
-  --primary: var(--brand-teal);
+  --popover-foreground: #122947;
+  --primary: var(--brand-blue);
   --primary-foreground: #ffffff;
-  --secondary: #eaf0f6;
-  --secondary-foreground: #0c2744;
-  --muted: #eef2f6;
-  --muted-foreground: #586a80;
-  --accent: #e6f0f7;
-  --accent-foreground: #0c2744;
-  --destructive: #c8372a;
-  --border: #dde4ec;
-  --input: #cfd8e3;
-  --ring: #0e6a76;
+  --secondary: #eef3f8;
+  --secondary-foreground: #0f2849;
+  --muted: #f2f5f9;
+  --muted-foreground: #677b92;
+  --accent: #eaf3fb;
+  --accent-foreground: #0f2849;
+  --destructive: #bf3448;
+  --border: #dce5ef;
+  --input: #cbd7e6;
+  --ring: #74b8ed;
 
-  --success: #1f8a4c;
-  --success-soft: #e3f4ea;
-  --warning: #b86e00;
-  --warning-soft: #fdf1dc;
-  --danger: #c8372a;
-  --danger-soft: #fbe7e5;
-  --info: #1d5fa8;
-  --info-soft: #e5eef9;
+  --success: #117444;
+  --success-soft: #dcf7e8;
+  --warning: #a46400;
+  --warning-soft: #fff0d7;
+  --danger: #ad3b39;
+  --danger-soft: #ffe6e5;
+  --info: #246cbe;
+  --info-soft: #e2f0ff;
 
   --sidebar: var(--brand-navy);
-  --sidebar-foreground: #dbe6f2;
-  --sidebar-active: #1d4f7d;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-foreground: #e6f1fc;
+  --sidebar-muted: #8ba9c6;
+  --sidebar-active: #0f7293;
+  --sidebar-border: rgba(255, 255, 255, 0.09);
+  --card-shadow: 0 6px 22px rgb(24 60 98 / 6%);
+}
+
+.dark {
+  color-scheme: dark;
+  --brand-blue: #1668be;
+  --brand-blue-2: #1f7fc8;
+  --brand-teal: #057f90;
+  --brand-teal-hover: #0a8fa1;
+  --brand-orange: #ff8c49;
+  --brand-orange-hover: #f27a33;
+  --brand-sky: #1d3a55;
+  --heading: #f0f6ff;
+
+  --background: #0c192a;
+  --foreground: #e9f3ff;
+  --card: #172b42;
+  --card-foreground: #e9f3ff;
+  --popover: #14283e;
+  --popover-foreground: #e9f3ff;
+  --primary: var(--brand-blue);
+  --primary-foreground: #ffffff;
+  --secondary: #233b55;
+  --secondary-foreground: #e9f3ff;
+  --muted: #1d344d;
+  --muted-foreground: #a4b7ce;
+  --accent: #234766;
+  --accent-foreground: #e9f3ff;
+  --destructive: #fa8995;
+  --border: #304a65;
+  --input: #395570;
+  --ring: #4fa9ff;
+
+  --success: #aaf3cc;
+  --success-soft: #1e5447;
+  --warning: #ffe0a4;
+  --warning-soft: #593f26;
+  --danger: #ffc8c8;
+  --danger-soft: #5e2b37;
+  --info: #a4d2ff;
+  --info-soft: #1b476f;
+
+  --sidebar: #091e36;
+  --sidebar-active: #0b6f8a;
+  --card-shadow: 0 7px 22px rgb(6 16 31 / 50%);
 }
 
 @theme inline {
@@ -84,6 +136,11 @@
   --color-brand-teal: var(--brand-teal);
   --color-brand-teal-hover: var(--brand-teal-hover);
   --color-brand-sky: var(--brand-sky);
+  --color-brand-blue: var(--brand-blue);
+  --color-brand-blue-2: var(--brand-blue-2);
+  --color-heading: var(--heading);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --shadow-card: var(--card-shadow);
 
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
@@ -111,6 +168,41 @@
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-ring;
   }
+}
+
+/* Plant photo behind the login hero and the sidebar header (assets from the DCL_Sales frontend) */
+.brand-photo {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.brand-photo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: url('/brand/cement-plant.jpg') center var(--photo-y, 45%) / cover no-repeat;
+}
+.brand-photo::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--photo-overlay);
+}
+.brand-photo--login {
+  --photo-overlay:
+    linear-gradient(100deg, #071c36de, #092a4c6e 58%, #0c2e4d51),
+    linear-gradient(0deg, #081d35e8, transparent 63%);
+}
+.brand-photo--sidebar {
+  --photo-y: 24%;
+  --photo-overlay: linear-gradient(180deg, #081b30dc, #082b4980 42%, #0b2c4b17 65%, #0c2c49 100%);
+}
+
+/* teal text (links, codes) needs more light on the dark canvas than teal buttons do */
+.dark .text-brand-teal {
+  color: #5fd3dc;
 }
 
 /* Amounts and quantities: right-aligned, tabular digits */

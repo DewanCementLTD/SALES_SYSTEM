@@ -838,7 +838,7 @@ export function SrfForm({
             {canSubmit && (
               <Button
                 type="button"
-                className="bg-brand-orange hover:bg-brand-orange/90"
+
                 disabled={!!busy || form.formState.isDirty}
                 title={form.formState.isDirty ? 'Save the draft first' : undefined}
                 onClick={() => run('submit', onSubmitSrf)}

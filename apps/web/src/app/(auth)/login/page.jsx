@@ -8,7 +8,8 @@ import { Suspense, useEffect, useState } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { z } from 'zod';
 import { ProblemAlert } from '@/components/common/page';
-import { DclMark, PlantSkyline } from '@/components/shell/brand';
+import { DewanLogo } from '@/components/shell/brand';
+import { ThemeToggle } from '@/components/shell/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -98,6 +99,8 @@ function LoginForm() {
         <Label htmlFor="usrid">User ID</Label>
         <Input
           id="usrid"
+          className="h-11"
+          placeholder="e.g. FAHAD"
           autoComplete="username"
           {...form.register('usrid')}
           aria-invalid={!!err.usrid}
@@ -108,6 +111,8 @@ function LoginForm() {
         <Label htmlFor="password">Password</Label>
         <Input
           id="password"
+          className="h-11"
+          placeholder="Enter password"
           type="password"
           autoComplete="current-password"
           {...form.register('password')}
@@ -123,7 +128,7 @@ function LoginForm() {
             name="brnch"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="brnch" className="w-full">
+                <SelectTrigger id="brnch" className="h-11! w-full">
                   <SelectValue placeholder="Branch" />
                 </SelectTrigger>
                 <SelectContent>
@@ -144,7 +149,7 @@ function LoginForm() {
             name="fiscalYear"
             render={({ field }) => (
               <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="fiscalYear" className="w-full">
+                <SelectTrigger id="fiscalYear" className="h-11! w-full">
                   <SelectValue placeholder="Year" />
                 </SelectTrigger>
                 <SelectContent>
@@ -162,7 +167,7 @@ function LoginForm() {
       <ProblemAlert error={error} />
       <Button
         type="submit"
-        className="h-11 w-full bg-brand-orange text-base hover:bg-brand-orange-hover"
+        className="h-12 w-full text-base"
         disabled={form.formState.isSubmitting}
       >
         {form.formState.isSubmitting ? (
@@ -178,39 +183,59 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-navy to-brand-navy-deep p-10 text-white lg:flex">
-        <div className="flex items-center gap-3">
-          <DclMark className="h-12 w-auto" />
-          <div className="border-l border-white/30 pl-3 leading-tight">
-            <div className="text-lg font-semibold">Dewan Cement Limited</div>
-            <div className="text-sm text-white/70">Sales &amp; Dispatch</div>
-          </div>
-        </div>
-        <div className="relative z-10 max-w-md">
-          <h2 className="text-3xl font-bold leading-tight">
-            One system for orders, payments and plant dispatch.
-          </h2>
-          <p className="mt-3 text-white/70">
-            Karachi and Hattar plants, head office and finance — on the same live record.
-          </p>
-        </div>
-        <PlantSkyline className="pointer-events-none absolute inset-x-0 bottom-0 h-56 w-full opacity-80" />
-      </div>
-      <div className="flex items-center justify-center p-6">
-        <div className="w-full max-w-sm">
-          <div className="mb-8 lg:hidden">
-            <div className="inline-flex rounded-lg bg-brand-navy px-3 py-2">
-              <DclMark className="h-8 w-auto" />
+    <div className="grid min-h-screen bg-card lg:grid-cols-[minmax(0,1.15fr)_minmax(440px,0.85fr)]">
+      <div className="brand-photo brand-photo--login hidden min-h-[640px] flex-col justify-between px-[6.3vw] py-14 text-white lg:flex">
+        <div className="flex items-center gap-5">
+          <DewanLogo className="size-[79px]" />
+          <div>
+            <div className="max-w-60 text-[21px] font-bold leading-tight">
+              DEWAN CEMENT
+              <br />
+              LIMITED
+            </div>
+            <div className="mt-2 text-xs tracking-[0.13em] text-[#cde5f6]">
+              SALES &amp; DISPATCH PORTAL
             </div>
           </div>
-          <h1 className="text-2xl font-bold text-brand-navy">Sign in</h1>
-          <p className="mb-6 mt-1 text-sm text-muted-foreground">
-            Use your DCL user id. Choose the branch and fiscal year to work in.
+        </div>
+        <div>
+          <div className="inline-flex border-l-[3px] border-brand-orange pl-3 text-[11px] font-extrabold tracking-[0.18em]">
+            SECURE OPERATIONS WORKSPACE
+          </div>
+          <p className="my-4 max-w-[680px] text-[clamp(32px,4vw,57px)] font-extrabold leading-[1.12] tracking-[-0.03em]">
+            One connected view of every order, truck and tonne.
+          </p>
+          <p className="max-w-[560px] text-[15px] leading-[1.8] text-[#ecf4fc]">
+            Customers, verified payments, delivery orders and plant dispatch for Karachi and Hattar,
+            on the same live record.
+          </p>
+        </div>
+        <div className="text-xs text-[#dce7f3]">
+          KARACHI &amp; HATTAR OPERATIONS &nbsp;·&nbsp; DCL DIGITAL SALES SYSTEM
+        </div>
+      </div>
+      <div className="grid place-items-center px-6 py-11 lg:px-[7vw]">
+        <div className="w-full max-w-[424px]">
+          <div className="mb-8 inline-flex items-center gap-3 rounded-xl bg-brand-navy px-3 py-2 lg:hidden">
+            <DewanLogo className="size-10" />
+            <span className="text-sm font-bold text-white">Dewan Cement Limited</span>
+          </div>
+          <div className="text-[11px] font-extrabold tracking-[0.18em] text-brand-blue dark:text-[#75bbff]">
+            WELCOME BACK
+          </div>
+          <h1 className="mb-2 mt-3 text-[32px] font-bold tracking-tight text-heading">
+            Sign in to your workspace
+          </h1>
+          <p className="mb-7 leading-relaxed text-muted-foreground">
+            Enter your user ID and password, then choose the branch and fiscal year to work in.
           </p>
           <Suspense>
             <LoginForm />
           </Suspense>
+          <ThemeToggle wide className="mt-3" />
+          <p className="mt-8 text-center text-[11px] text-muted-foreground">
+            Dewan Cement Limited · Sales &amp; Dispatch
+          </p>
         </div>
       </div>
     </div>

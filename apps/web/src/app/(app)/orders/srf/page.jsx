@@ -98,7 +98,7 @@ export default function SrfListPage() {
         crumbs={[{ label: 'Orders' }, { label: 'SRF' }]}
         actions={
           s.can('srf.create') && (
-            <Button asChild className="bg-brand-orange hover:bg-brand-orange/90">
+            <Button asChild>
               <Link href="/orders/srf/new">
                 <Plus className="size-4" /> New SRF
               </Link>

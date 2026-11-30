@@ -152,7 +152,7 @@ function LevelColumn({ level, parent, selected, onSelect, onAdd, canCreate, show
   return (
     <div className="flex min-h-0 flex-col rounded-lg border bg-card">
       <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <div className="text-sm font-semibold text-brand-navy">
+        <div className="text-sm font-semibold text-heading">
           {lv.plural}
           {list.data && (
             <span className="ml-1.5 font-normal text-muted-foreground">({list.data.total})</span>
@@ -203,7 +203,7 @@ function LevelColumn({ level, parent, selected, onSelect, onAdd, canCreate, show
               aria-current={selected?.geoCode === n.geoCode ? 'true' : undefined}
               className={cn(
                 'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-secondary',
-                selected?.geoCode === n.geoCode && 'bg-brand-sky font-medium text-brand-navy',
+                selected?.geoCode === n.geoCode && 'bg-brand-sky font-medium text-heading',
                 !n.active && 'text-muted-foreground line-through',
               )}
             >
@@ -231,7 +231,7 @@ function NodeDetail({ node, canUpdate, onRename, onToggle }) {
           <div className="text-xs uppercase tracking-wide text-muted-foreground">
             {levelName(node.level)}
           </div>
-          <div className="text-lg font-semibold text-brand-navy">{node.path.join(' › ')}</div>
+          <div className="text-lg font-semibold text-heading">{node.path.join(' › ')}</div>
           <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
             <span>
               Code <span className="font-mono text-foreground">{node.geoCode}</span>
@@ -484,7 +484,7 @@ export default function GeographyPage() {
           {sm.levels.map((l) => (
             <div key={l.level} className="rounded-lg border bg-card p-3">
               <div className="text-xs text-muted-foreground">{GEO_LEVELS[l.level - 1].plural}</div>
-              <div className="text-xl font-semibold text-brand-navy">
+              <div className="text-xl font-semibold text-heading">
                 {l.active.toLocaleString('en-PK')}
               </div>
               {l.total !== l.active && (
@@ -499,7 +499,7 @@ export default function GeographyPage() {
             )}
           >
             <div className="text-xs text-muted-foreground">Customers without geography</div>
-            <div className="text-xl font-semibold text-brand-navy">
+            <div className="text-xl font-semibold text-heading">
               {sm.customers.unplaced.toLocaleString('en-PK')}
             </div>
             <div className="text-xs text-muted-foreground">

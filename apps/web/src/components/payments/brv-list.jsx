@@ -133,7 +133,7 @@ export function BrvList({ title, subtitle, crumb, icon, statuses, queue, showNew
         actions={
           showNew &&
           s.can('brv.create') && (
-            <Button asChild className="bg-brand-orange hover:bg-brand-orange/90">
+            <Button asChild>
               <Link href="/payments/brv/new">
                 <Plus className="size-4" /> New BRV
               </Link>

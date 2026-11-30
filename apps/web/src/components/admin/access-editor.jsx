@@ -38,7 +38,7 @@ export function AccessEditor({ value, onChange, roles }) {
           <fieldset key={b.brnch} className="rounded-lg border p-4">
             <legend className="sr-only">{b.name}</legend>
             <div className="flex items-center justify-between">
-              <Label htmlFor={`br-${b.brnch}`} className="text-base font-semibold text-brand-navy">
+              <Label htmlFor={`br-${b.brnch}`} className="text-base font-semibold text-heading">
                 {b.name} <span className="font-normal text-muted-foreground">(.{b.brnch})</span>
               </Label>
               <Switch

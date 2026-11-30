@@ -248,10 +248,7 @@ export default function TradePricesPage() {
         crumbs={[{ label: 'Masters' }, { label: 'Trade prices' }]}
         actions={
           s.can('pricing.create') && (
-            <Button
-              className="bg-brand-orange hover:bg-brand-orange/90"
-              onClick={() => setAdding((x) => !x)}
-            >
+            <Button onClick={() => setAdding((x) => !x)}>
               <Plus className="size-4" /> New price
             </Button>
           )

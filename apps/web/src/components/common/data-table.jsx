@@ -43,14 +43,14 @@ export function DataTable({
     <div>
       <div className="overflow-x-auto rounded-lg border">
         <Table>
-          <TableHeader className="bg-secondary/70">
+          <TableHeader className="bg-[#eef3f8] dark:bg-[#2a425b]">
             {table.getHeaderGroups().map((hg) => (
               <TableRow key={hg.id} className="hover:bg-transparent">
                 {hg.headers.map((h) => (
                   <TableHead
                     key={h.id}
                     className={cn(
-                      'h-10 font-semibold text-brand-navy',
+                      'h-10 font-semibold text-heading',
                       h.column.columnDef.meta?.className,
                     )}
                   >

@@ -100,7 +100,7 @@ export default function CustomersPage() {
         crumbs={[{ label: 'Customers' }]}
         actions={
           s.can('customer.create') && (
-            <Button asChild className="bg-brand-orange hover:bg-brand-orange/90">
+            <Button asChild>
               <Link href="/customers/new">
                 <Plus className="size-4" /> New customer
               </Link>

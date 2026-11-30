@@ -105,7 +105,7 @@ export function PermitList({ title, subtitle, crumb, icon, statuses, showNew }) 
         actions={
           showNew &&
           s.can('permit.create') && (
-            <Button asChild className="bg-brand-orange hover:bg-brand-orange/90">
+            <Button asChild>
               <Link href="/permits/new">
                 <Plus className="size-4" /> New permit
               </Link>

@@ -133,7 +133,7 @@ export default function NewCustomerPage() {
             <dl className="space-y-3 text-sm">
               <div>
                 <dt className="text-muted-foreground">Customer code</dt>
-                <dd className="font-mono text-2xl font-semibold text-brand-navy">
+                <dd className="font-mono text-2xl font-semibold text-heading">
                   {!placed ? '—' : preview.isLoading ? '…' : (preview.data?.code ?? '—')}
                 </dd>
                 {preview.error && <dd className="text-xs text-danger">{preview.error.message}</dd>}
@@ -148,11 +148,7 @@ export default function NewCustomerPage() {
             </dl>
             <ProblemAlert error={error} className="mt-4" />
             <div className="mt-4 flex gap-2">
-              <Button
-                type="submit"
-                className="flex-1 bg-brand-orange hover:bg-brand-orange/90"
-                disabled={form.formState.isSubmitting}
-              >
+              <Button type="submit" className="flex-1" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting && <Loader2 className="size-4 animate-spin" />}
                 Save & send for approval
               </Button>
