@@ -167,4 +167,10 @@ describe('permits (P2-05)', () => {
     expect(one.json().areas.length).toBeGreaterThan(0);
     expect((await fin.get('/api/v1/permits?brnch=1')).statusCode).toBe(403);
   });
+
+  it('Karachi area codes show the city description (CITY.CITY_CD, e.g. 519 Nawabshah)', async () => {
+    const fin = await as({ 1: ['FINANCE'] }, 1);
+    const one = (await fin.get('/api/v1/permits/1/2027635.1')).json();
+    expect(one.areas.find((a) => a.areaDoc === '519')).toMatchObject({ areaName: 'Nawabshah' });
+  });
 });

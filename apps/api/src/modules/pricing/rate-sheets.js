@@ -88,15 +88,18 @@ const mapLine = (r) => ({
   netRet: n2(r.NET_RET),
   mrp: n2(r.MRP),
 });
-/** City name: AREA (AREA_DOC) of the branch (Hattar); Karachi permit codes may have none. */
-const CITY_JOIN = `LEFT JOIN (SELECT BRNCH, AREA_DOC, MAX(AREA_NAME) AS CITY_NAME FROM AREA GROUP BY BRNCH, AREA_DOC) a
-  ON a.BRNCH = d.BRNCH AND a.AREA_DOC = d.AREA_DOC`;
+/**
+ * Description of a permit/rate "area" code (AREA_DOC) for row alias `d`: Hattar keys AREA.AREA_DOC,
+ * Karachi keys CITY.CITY_CD (e.g. 519 = Nawabshah). Scalar lookups, so a row is never duplicated.
+ */
+export const AREA_DOC_NAME_SQL = `NVL((SELECT MAX(a.AREA_NAME) FROM AREA a WHERE a.BRNCH = d.BRNCH AND a.AREA_DOC = d.AREA_DOC),
+  (SELECT MAX(c.CITY_NAME) FROM CITY c WHERE c.BRNCH = d.BRNCH AND c.CITY_CD = d.AREA_DOC))`;
 
 export async function getSheet(tx, brnch, serno) {
   const sheet = await loadSheet(tx, brnch, serno);
   const lines = await tx.many(
-    `SELECT ${LINE_COLS}, a.CITY_NAME FROM AREA_RATES_D d
-       JOIN AREA_RATES_P p ON p.BRNCH = d.BRNCH AND p.P_LNKNO = d.P_LNKNO ${CITY_JOIN}
+    `SELECT ${LINE_COLS}, ${AREA_DOC_NAME_SQL} AS CITY_NAME FROM AREA_RATES_D d
+       JOIN AREA_RATES_P p ON p.BRNCH = d.BRNCH AND p.P_LNKNO = d.P_LNKNO
       WHERE d.BRNCH = :b AND d.SERNO = :s ORDER BY p.PRODUCT_CODE, d.ZONE_CODE, d.TERRITORY_CODE, d.AREA_DOC, d.LNKNO`,
     { b: brnch, s: serno },
   );
@@ -296,10 +299,10 @@ onRejected('RATE_SHEET_APPROVE', async (tx, req, ctx) => {
 /** BR-PRC-02: permit price = line of the latest APPROVED sheet dated on or before the permit date. */
 export async function effectiveLine(tx, { brnch, productCode, areaDoc, date }) {
   const r = await tx.one(
-    `SELECT ${LINE_COLS}, a.CITY_NAME, m.SERNO AS SHEET, m.WDATE AS SHEET_DATE
+    `SELECT ${LINE_COLS}, ${AREA_DOC_NAME_SQL} AS CITY_NAME, m.SERNO AS SHEET, m.WDATE AS SHEET_DATE
        FROM AREA_RATES_M m
        JOIN AREA_RATES_D d ON d.BRNCH = m.BRNCH AND d.SERNO = m.SERNO
-       JOIN AREA_RATES_P p ON p.BRNCH = d.BRNCH AND p.P_LNKNO = d.P_LNKNO ${CITY_JOIN}
+       JOIN AREA_RATES_P p ON p.BRNCH = d.BRNCH AND p.P_LNKNO = d.P_LNKNO
       WHERE m.BRNCH = :b AND p.PRODUCT_CODE = :pc AND d.AREA_DOC = :ad AND m.WDATE <= :d
         AND ${SHEET_STATUS_SQL} = 'APPROVED'
       ORDER BY m.WDATE DESC, m.SERNO DESC`,
@@ -332,8 +335,8 @@ export async function listFreightSheets(tx, branches) {
 
 export async function freightSheet(tx, brnch, serno) {
   const rows = await tx.many(
-    `SELECT d.AREA_DOC, d.FRIEGHT, d.FRIEGHT_PER, a.CITY_NAME FROM ZONE_CITY_FRIEGHT_D d ${CITY_JOIN}
-      WHERE d.BRNCH = :b AND d.SERNO = :s ORDER BY a.CITY_NAME, d.AREA_DOC`,
+    `SELECT d.AREA_DOC, d.FRIEGHT, d.FRIEGHT_PER, ${AREA_DOC_NAME_SQL} AS CITY_NAME FROM ZONE_CITY_FRIEGHT_D d
+      WHERE d.BRNCH = :b AND d.SERNO = :s ORDER BY CITY_NAME, d.AREA_DOC`,
     { b: brnch, s: serno },
   );
   return rows.map((r) => ({

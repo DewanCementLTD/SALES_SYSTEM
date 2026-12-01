@@ -27,7 +27,7 @@ import * as balance from '../ledger/balance.js';
 import * as ledger from '../ledger/service.js';
 import { notifyDealer } from '../notifications/dealer.js';
 import { nextNumber } from '../numbering/service.js';
-import { SHEET_STATUS_SQL } from '../pricing/rate-sheets.js';
+import { AREA_DOC_NAME_SQL, SHEET_STATUS_SQL } from '../pricing/rate-sheets.js';
 import { SettingsReader } from '../settings/service.js';
 
 const ENTITY = 'PERMIT_MST_CITY';
@@ -119,7 +119,7 @@ export async function list(tx, o) {
   return { ...page, items: page.items.map(mapPermit) };
 }
 
-const AREA_NAME = `(SELECT MAX(a.AREA_NAME) FROM AREA a WHERE a.BRNCH = d.BRNCH AND a.AREA_DOC = d.AREA_DOC)`;
+const AREA_NAME = AREA_DOC_NAME_SQL;
 
 export async function areas(tx, brnch, permitNo) {
   const rows = await tx.many(
