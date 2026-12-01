@@ -9,6 +9,14 @@ let t;
 beforeEach(async () => {
   t = await buildTestApp();
   t.clock.set('2026-11-23T05:00:00Z');
+  // BR-PMT-09: the test customer serves 2190 and 2196 (it has only 2234 in the data; rolled back)
+  await t.db.withTx(async (tx) => {
+    for (const doc of [2190, 2196])
+      await tx.exec(
+        `INSERT INTO CUSTOMER_AREA (CUST_ID, AREA_DOC, COMPC, BRNCH, ACTIVE) VALUES (:c, :d, 1, 2, 'Y')`,
+        { c: CUST, d: doc },
+      );
+  });
 });
 afterEach(async () => {
   await t.close();
@@ -39,6 +47,22 @@ describe('permits (P2-05)', () => {
 
     const rates = (await fin.get('/api/v1/permits/city-rates?product=OPS&date=2026-11-23')).json();
     expect(rates.lines.find((l) => l.areaDoc === '2190')).toMatchObject({ rate: '25070.00' });
+    expect(rates.lines.every((l) => l.areaDoc !== 'null')).toBe(true);
+    // BR-PMT-09: with the customer only its areas are offered, and others are refused
+    const mine = (
+      await fin.get(`/api/v1/permits/city-rates?product=OPS&date=2026-11-23&customer=${CUST}`)
+    ).json();
+    expect(mine.lines.map((l) => l.areaDoc).sort()).toEqual(
+      expect.arrayContaining(['2190', '2196']),
+    );
+    expect(mine.lines.every((l) => ['2190', '2196', '2234'].includes(l.areaDoc))).toBe(true);
+    const other = rates.lines.find((l) => !['2190', '2196', '2234'].includes(l.areaDoc));
+    const refused = await fin.post(
+      '/api/v1/permits',
+      body([{ areaDoc: other.areaDoc, qtyTon: '5' }]),
+    );
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().ruleId).toBe('BR-PMT-09');
 
     // 5,000 t is far above any balance of this customer
     const res = await fin.post(
@@ -114,8 +138,40 @@ describe('permits (P2-05)', () => {
     p = r.json();
     expect(p).toMatchObject({ qtyTon: '4020.000', value: '100780000.00', qrVer: 2 }); // BR-QR-03 reprint
     expect(p.adjustments).toMatchObject([
-      { areaDoc: '2190', qtyTon: '-1000.000', amount: '-25070000.00' },
+      {
+        areaDoc: '2190',
+        qtyTon: '-1000.000',
+        amount: '-25070000.00',
+        legacy: false,
+        reason: 'Customer reduced the booking',
+      },
     ]);
+    // the issued rows are untouched; the adjustment is its own PMT-A document (1 Dec 2026)
+    expect(p.adjustments[0].docNo).toMatch(/^PMT-A \d+\.2$/);
+    expect(p.areas.find((a) => a.areaDoc === '2190')).toMatchObject({
+      issuedTon: '5000.000',
+      qtyTon: '4000.000',
+      balanceTon: '4000.000',
+    });
+    const issuedRows = await t.db.read((tx) =>
+      tx.one(
+        `SELECT m.QTY AS MQ, m.PERMIT_VALUE AS MV, d.QTY AS DQ FROM PERMIT_MST_CITY m
+           JOIN PERMIT_DTL_CITY d ON d.BRNCH = m.BRNCH AND d.PERMIT_NO = m.PERMIT_NO
+          WHERE m.BRNCH = 2 AND m.PERMIT_NO = :n AND d.LNKNO = :l`,
+        { n: p.permitNo, l: line.lnkno },
+      ),
+    );
+    expect(issuedRows).toMatchObject({ MQ: 5020, MV: '125850000', DQ: 5000 });
+    const adjLedger = await t.db.read((tx) =>
+      tx.one(
+        `SELECT DOC_TYPE, DOC_NO, CREDIT FROM CUSTOMER_LEDGER
+          WHERE BRNCH = 2 AND CUSTOMER_CODE = :c AND ENTRY_KIND = 'ADJUST' ORDER BY LEDGER_ID DESC`,
+        { c: CUST },
+      ),
+    );
+    expect(adjLedger.DOC_TYPE).toBe('PMT-A');
+    expect(Number(adjLedger.CREDIT)).toBe(25070000);
+    expect(`PMT-A ${adjLedger.DOC_NO}`).toBe(p.adjustments[0].docNo);
     expect(await doLedger()).toBe('100780000.00');
     // an increase needs the balance again
     r = await fin.post(

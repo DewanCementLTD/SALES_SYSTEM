@@ -69,7 +69,7 @@ async function placement(tx, brnch, geoCode, { lock = false } = {}) {
   }
   let prefix;
   try {
-    prefix = customerCodePrefix(parsed);
+    prefix = customerCodePrefix({ ...parsed, brnch });
   } catch (e) {
     throw Errors.rule('BR-CUS-03', /** @type {Error} */ (e).message);
   }

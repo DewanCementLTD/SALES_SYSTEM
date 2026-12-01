@@ -59,7 +59,11 @@ describe('customers (P1-03)', () => {
   it('BR-CUS-03: code generated from geography, same as the preview; pending approval', async () => {
     const maker = await as({ 1: ['MARKETING'] });
     const preview = (await maker.get(`/api/v1/customers/code-preview?geoCode=${GEO}`)).json();
-    expect(preview.code).toMatch(/^1-12-01-\d{3}$/);
+    expect(preview.code).toMatch(/^112-001-\d{3}$/); // Karachi ZTT-AAA-NNN (1 Dec 2026)
+    // area 101 (3 digits) fits too: was refused before
+    const khi = await maker.get('/api/v1/customers/code-preview?geoCode=Z1-T21-A101-C501');
+    expect(khi.statusCode, khi.body).toBe(200);
+    expect(khi.json().code).toMatch(/^121-101-\d{3}$/);
     const res = await created(maker);
     expect(res.customer).toMatchObject({
       customerCode: preview.code,

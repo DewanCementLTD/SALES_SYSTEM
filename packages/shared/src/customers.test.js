@@ -23,6 +23,22 @@ describe('customers (BR-CUS)', () => {
     expect(customerCode(p, 1)).toBe('1001-21-001');
   });
 
+  it('BR-CUS-03: Karachi gives ZTT-AAA-NNN, area up to 3 digits (121-101-001)', () => {
+    const p = customerCodePrefix({ zone: '1', territory: '21', area: '101', brnch: 1 });
+    expect(customerCode(p, 1)).toBe('121-101-001');
+    expect(customerCode(p, 1)).toHaveLength(11);
+    const q = customerCodePrefix({ zone: '1', territory: '8', area: '39', brnch: 1 });
+    expect(customerCode(q, 2)).toBe('108-039-002');
+    expect(() => customerCodePrefix({ zone: '11', territory: '1', area: '1', brnch: 1 })).toThrow(
+      /Zone code 11/,
+    );
+    // Hattar keeps its form, and a 3-digit area cannot fit there
+    expect(customerCodePrefix({ zone: '9', territory: '2', area: '1', brnch: 2 })).toBe('9-02-01-');
+    expect(() => customerCodePrefix({ zone: '1', territory: '21', area: '101', brnch: 2 })).toThrow(
+      /Area code 101/,
+    );
+  });
+
   it('BR-CUS-03: codes that cannot fit are refused', () => {
     expect(() => customerCodePrefix({ zone: '100', territory: '1', area: '1' })).toThrow();
     expect(() => customerCodePrefix({ zone: '1', territory: '123', area: '1' })).toThrow();

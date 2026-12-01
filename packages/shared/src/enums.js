@@ -161,6 +161,7 @@ export const DOC_TYPES = Object.freeze([
   'BRV',
   'DO',
   'PMT',
+  'PMT-A', // permit adjustment (PERMIT_ADJ_CITY.ADJ_NO, decision 1 Dec 2026)
   'GP',
   'DC',
   'DM',

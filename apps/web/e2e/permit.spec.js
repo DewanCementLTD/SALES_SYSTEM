@@ -20,9 +20,9 @@ test('P2-05: new permit → draft → issue (balance checked)', async ({ page })
   await expect(page.getByRole('heading', { level: 1, name: 'City-wise permits' })).toBeVisible();
   await page.getByRole('link', { name: 'New permit' }).click();
   await page.getByRole('combobox', { name: 'Customer', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Search customers' }).fill('912-351');
+  await page.getByRole('combobox', { name: 'Search customers' }).fill('199-310');
   await page
-    .getByRole('option', { name: /912-351/ })
+    .getByRole('option', { name: /199-310/ })
     .first()
     .click();
   await page.getByRole('combobox', { name: 'Product' }).click();
@@ -30,7 +30,10 @@ test('P2-05: new permit → draft → issue (balance checked)', async ({ page })
     .getByRole('option', { name: /^OPC ·/ })
     .first()
     .click();
+  // BR-PMT-09: only the customer's areas (199-310 serves Karachi East 501 and 505)
   await page.getByRole('combobox', { name: 'Add area' }).click();
+  await expect(page.getByRole('option')).toHaveCount(2);
+  await expect(page.getByRole('option').first()).toContainText(/\((501|505)\)/);
   await page.getByRole('option').first().click();
   await page
     .getByLabel(/^Quantity /)

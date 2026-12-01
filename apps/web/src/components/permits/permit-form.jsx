@@ -87,11 +87,16 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
     queryKey: qk.lookups(brnch, 'product-codes'),
     queryFn: () => api(`/lookups?types=product-codes&brnch=${brnch}`),
   });
-  const rateParams = { product: productCode, date: permitDate };
+  // BR-PMT-09: only the customer's own areas are offered
+  const rateParams = {
+    product: productCode,
+    date: permitDate,
+    customer: customer?.customerCode,
+  };
   const rates = useQuery({
     queryKey: ['permits', 'city-rates', brnch, rateParams],
     queryFn: () => api(`/permits/city-rates${qs(rateParams)}`),
-    enabled: draft && !!productCode && !!permitDate,
+    enabled: draft && !!productCode && !!permitDate && !!customer,
   });
   const bal = useQuery({
     queryKey: qk.customerBalance(brnch, customer?.customerCode),
@@ -214,13 +219,19 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
           icon={MapPinned}
           actions={
             editable && (
-              <Select value="" onValueChange={addArea} disabled={!productCode}>
+              <Select value="" onValueChange={addArea} disabled={!productCode || !customer}>
                 <SelectTrigger className="w-72" aria-label="Add area">
                   <SelectValue
                     placeholder={
-                      rates.data?.sheet
-                        ? `Add area (sheet ${rates.data.sheet.serno})`
-                        : 'No approved rate sheet'
+                      !customer || !productCode
+                        ? 'Choose customer and product'
+                        : !rates.data
+                          ? 'Loading areas…'
+                          : !rates.data.sheet
+                            ? 'No approved rate sheet'
+                            : rates.data.lines.length === 0
+                              ? 'No areas on this customer'
+                              : `Add area (sheet ${rates.data.sheet.serno})`
                     }
                   />
                 </SelectTrigger>
@@ -256,7 +267,8 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
               {areas.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-3 py-3 text-muted-foreground">
-                    No area yet: choose the product, then add areas from the rate sheet.
+                    No area yet: choose the customer and product, then add one of the
+                    customer&apos;s areas (Customers › Areas).
                   </td>
                 </tr>
               )}
@@ -368,13 +380,44 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
           {permit?.adjustments?.length > 0 && (
             <div className="mt-4">
               <h3 className="mb-1 text-sm font-semibold text-heading">Quantity adjustments</h3>
-              <ul className="space-y-1 text-sm">
-                {permit.adjustments.map((x) => (
-                  <li key={x.serno}>
-                    {fmtDate(x.date)} · area {x.areaDoc}: {fmtQty(x.qtyTon)} t ({fmtPKR(x.amount)})
-                  </li>
-                ))}
-              </ul>
+              <p className="mb-2 text-xs text-muted-foreground">
+                The issued permit is not changed: each adjustment is its own PMT-A document, and the
+                quantities above include them.
+              </p>
+              <table className="w-full text-sm">
+                <thead className="bg-secondary/70 text-left">
+                  <tr>
+                    <th className="px-3 py-2">Document</th>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Area / city</th>
+                    <th className="px-3 py-2 text-right">Change (t)</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {permit.adjustments.map((x) => (
+                    <tr key={x.serno} className="border-t">
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                        {x.docNo ?? 'legacy'}
+                      </td>
+                      <td className="px-3 py-2">{fmtDate(x.date)}</td>
+                      <td className="px-3 py-2">
+                        {x.areaName ?? x.areaDoc}{' '}
+                        <span className="text-xs text-muted-foreground">({x.areaDoc})</span>
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmtQty(x.qtyTon)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{fmtPKR(x.amount)}</td>
+                      <td className="px-3 py-2">
+                        {x.reason ?? ''}
+                        {x.createdBy ? (
+                          <span className="text-xs text-muted-foreground"> · {x.createdBy}</span>
+                        ) : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </Section>

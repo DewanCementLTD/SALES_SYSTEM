@@ -295,16 +295,16 @@ describe('reports R2, R3, R9 (P5-03)', () => {
   });
 });
 
-/** December BRVs: online UBL002 (UB1) ×2 days, cheque at MZB (MB) not cleared, cleared cheque, bounced, entered. */
+/** BRVs in December 2099 (no real receipts there): online UBL002 (UB1) ×2 days, cheque at MZB (MB) not cleared, cleared cheque, bounced, entered. */
 async function seedBrvs() {
   await t.db.withTx(async (tx) => {
     for (const [no, day, cust, inst, bank, status, amount] of [
-      [2099120001, '2026-12-01', '912-351', 'N', 'UBL002', 'VERIFIED', '500000'],
-      [2099120002, '2026-12-01', '102-04', 'C', 'MZB', 'VERIFIED', '250000'],
-      [2099120003, '2026-12-02', '912-351', 'C', 'UBL002', 'CLEARED', '100000'],
-      [2099120004, '2026-12-02', '912-351', 'N', 'MZB', 'VERIFIED', '75000.50'],
-      [2099120005, '2026-12-02', '912-351', 'C', 'MZB', 'BOUNCED', '999999'],
-      [2099120006, '2026-12-02', '102-04', 'N', 'MZB', 'ENTERED', '888888'],
+      [2099120001, '2099-12-01', '912-351', 'N', 'UBL002', 'VERIFIED', '500000'],
+      [2099120002, '2099-12-01', '102-04', 'C', 'MZB', 'VERIFIED', '250000'],
+      [2099120003, '2099-12-02', '912-351', 'C', 'UBL002', 'CLEARED', '100000'],
+      [2099120004, '2099-12-02', '912-351', 'N', 'MZB', 'VERIFIED', '75000.50'],
+      [2099120005, '2099-12-02', '912-351', 'C', 'MZB', 'BOUNCED', '999999'],
+      [2099120006, '2099-12-02', '102-04', 'N', 'MZB', 'ENTERED', '888888'],
     ])
       await tx.exec(
         `INSERT INTO CASH_CHEQUE_RECEIPTS (RECEIPT_NO, CASH_CHEQ_CD, BRNCH, COMPC, CR_DATE, CUSTOMER_CODE,
@@ -328,18 +328,18 @@ describe('reports R4, R8 (P5-04)', () => {
   it('R4: online vs under clearance by date × bank short code, then bank wise; R8 by date with customer range', async () => {
     await seedBrvs();
     const fm = await as({ 1: ['FINANCE_MANAGER'] });
-    const q = '?from=2026-12-01&to=2026-12-02';
+    const q = '?from=2099-12-01&to=2099-12-02';
     let r = await fm.get(`/api/v1/reports/r4${q}`);
     expect(r.statusCode, r.body).toBe(200);
     const r4 = r.json();
     expect(r4.columns.map((c) => c.header)).toEqual(['Date', 'MB', 'UB1', 'Total']);
     expect(r4.groups.map((g) => g.title)).toEqual(['Online', 'Under clearance', 'Bank wise']);
     expect(r4.groups[0].rows).toEqual([
-      { date: '2026-12-01', b_UB1: '500000.00', total: '500000.00' },
-      { date: '2026-12-02', b_MB: '75000.50', b_UB1: '100000.00', total: '175000.50' },
+      { date: '2099-12-01', b_UB1: '500000.00', total: '500000.00' },
+      { date: '2099-12-02', b_MB: '75000.50', b_UB1: '100000.00', total: '175000.50' },
     ]);
     expect(r4.groups[1].rows).toEqual([
-      { date: '2026-12-01', b_MB: '250000.00', total: '250000.00' },
+      { date: '2099-12-01', b_MB: '250000.00', total: '250000.00' },
     ]);
     expect(r4.groups[2].columns.map((c) => c.key)).toEqual(['bank', 'online', 'clearing', 'total']);
     expect(r4.groups[2].rows).toEqual([
@@ -352,8 +352,8 @@ describe('reports R4, R8 (P5-04)', () => {
     expect(r.statusCode, r.body).toBe(200);
     const r8 = r.json();
     expect(r8.groups.map((g) => [g.title, g.rows.length, g.totals.amount])).toEqual([
-      ['01-12-2026', 2, '750000.00'],
-      ['02-12-2026', 2, '175000.50'],
+      ['01-12-2099', 2, '750000.00'],
+      ['02-12-2099', 2, '175000.50'],
     ]);
     expect(r8.groups[0].rows[0]).toMatchObject({
       receiptNo: '2099120001',

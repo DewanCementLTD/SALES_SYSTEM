@@ -29,6 +29,7 @@ import { notifyDealer } from '../notifications/dealer.js';
 import { nextNumber } from '../numbering/service.js';
 import { AREA_DOC_NAME_SQL, SHEET_STATUS_SQL } from '../pricing/rate-sheets.js';
 import { SettingsReader } from '../settings/service.js';
+import { lineAmountSql, lineQtySql, permitQtySql, permitValueSql } from './sql.js';
 
 const ENTITY = 'PERMIT_MST_CITY';
 const iso = (d) => (d ? businessDate(d) : null);
@@ -43,7 +44,8 @@ const parseKey = (k) => {
 export const PERMIT_STATUS_SQL = `NVL(m.DOC_STATUS, 'ISSUED')`;
 
 const COLS = `m.BRNCH, TO_CHAR(m.PERMIT_NO) AS PERMIT_NO, m.PERMIT_DATE, m.VALID_FROM, m.VALID_TO,
-  m.CUSTOMER_CODE, c.CUSTOMER_NAME, m.PRODUCT_CODE, m.QTY, m.PERMIT_VALUE, m.YEAR, m.DOB, m.DCB, m.CRLMT,
+  m.CUSTOMER_CODE, c.CUSTOMER_NAME, m.PRODUCT_CODE, ${permitQtySql()} AS QTY,
+  ${permitValueSql()} AS PERMIT_VALUE, m.YEAR, m.DOB, m.DCB, m.CRLMT,
   ${PERMIT_STATUS_SQL} AS STATUS, m.ROW_VER, NVL(m.CREATED_BY, 'legacy') AS CREATED_BY, m.CREATED_ON,
   m.ISSUED_BY, m.ISSUED_ON, m.CFO_REQ_ID, m.OVERRIDE_REQ_ID, m.CANCEL_REASON, m.CANCELLED_BY,
   m.CANCELLED_ON, m.SENT_TO_DEALER_ON, NVL(m.QR_VER, 1) AS QR_VER`;
@@ -120,10 +122,12 @@ export async function list(tx, o) {
 }
 
 const AREA_NAME = AREA_DOC_NAME_SQL;
+const AREA_NAME_A = AREA_DOC_NAME_SQL.replaceAll('d.', 'pa.');
 
 export async function areas(tx, brnch, permitNo) {
   const rows = await tx.many(
-    `SELECT d.LNKNO, d.AREA_DOC, ${AREA_NAME} AS AREA_NAME, d.QTY, d.CRATE, d.AMOUNT,
+    `SELECT d.LNKNO, d.AREA_DOC, ${AREA_NAME} AS AREA_NAME, d.QTY AS ISSUED_QTY, ${lineQtySql()} AS QTY,
+            d.CRATE, ${lineAmountSql()} AS AMOUNT,
             NVL(d.DISPATCHED_TON, 0) AS DISPATCHED, NVL(d.AREA_STATUS, 'OPEN') AS AREA_STATUS,
             d.RATE_OVERRIDE, d.SHEET_RATE
        FROM PERMIT_DTL_CITY d WHERE d.BRNCH = :b AND d.PERMIT_NO = :n ORDER BY d.LNKNO`,
@@ -134,6 +138,7 @@ export async function areas(tx, brnch, permitNo) {
     areaDoc: r.AREA_DOC,
     areaName: r.AREA_NAME ?? null,
     qtyTon: dec(r.QTY ?? 0).toFixed(3),
+    issuedTon: dec(r.ISSUED_QTY ?? 0).toFixed(3),
     rate: n2(r.CRATE) ?? '0.00',
     amount: n2(r.AMOUNT) ?? '0.00',
     dispatchedTon: dec(r.DISPATCHED).toFixed(3),
@@ -148,18 +153,25 @@ export async function areas(tx, brnch, permitNo) {
 
 export async function adjustments(tx, brnch, permitNo) {
   const rows = await tx.many(
-    `SELECT SERNO, WDATE, LNKNO, AREA_DOC, QTY, CRATE, AMOUNT FROM PERMIT_ADJ_CITY
-      WHERE BRNCH = :b AND PERMIT_NO = :n ORDER BY SERNO`,
+    `SELECT pa.SERNO, pa.WDATE, pa.LNKNO, pa.AREA_DOC, ${AREA_NAME_A} AS AREA_NAME, pa.QTY, pa.CRATE,
+            pa.AMOUNT, pa.ADJ_NO, pa.REASON, pa.CREATED_BY FROM PERMIT_ADJ_CITY pa
+      WHERE pa.BRNCH = :b AND pa.PERMIT_NO = :n ORDER BY pa.SERNO`,
     { b: brnch, n: permitNo },
   );
   return rows.map((r) => ({
     serno: Number(r.SERNO),
     date: iso(r.WDATE),
     lnkno: r.LNKNO === null ? null : Number(r.LNKNO),
-    areaDoc: r.AREA_DOC,
+    areaDoc: r.AREA_DOC === null ? null : String(r.AREA_DOC),
+    areaName: r.AREA_NAME ?? null,
+    // PMT-A <n>.<branch> (decision 1 Dec 2026); legacy rows have no number and are history only
+    docNo: r.ADJ_NO === null ? null : `PMT-A ${r.ADJ_NO}.${brnch}`,
+    legacy: r.ADJ_NO === null,
     qtyTon: dec(r.QTY ?? 0).toFixed(3),
     rate: n2(r.CRATE),
     amount: n2(r.AMOUNT),
+    reason: r.REASON ?? null,
+    createdBy: r.CREATED_BY ?? null,
   }));
 }
 
@@ -184,10 +196,29 @@ export async function getPermit(tx, brnch, permitNo, { forUpdate = false } = {})
 }
 
 /**
- * City rates for a product on a date (BR-PMT-01): lines of the latest approved rate sheet with the
- * last freight rate per city; rate = booking − LFR.
+ * BR-PMT-09: area codes (AREA_DOC) the customer may get a permit for = its active areas
+ * (CUSTOMER_AREA); an area-level line (no city) allows every city under it.
+ * @returns {Promise<Set<string>>}
  */
-export async function cityRates(tx, brnch, productCode, date) {
+export async function customerAreaDocs(tx, brnch, customerCode) {
+  const rows = await tx.many(
+    `SELECT TO_CHAR(a.AREA_DOC) AS DOC FROM CUSTOMER_AREA a
+      WHERE a.BRNCH = :b AND a.CUST_ID = :c AND a.ACTIVE = 'Y' AND a.AREA_DOC IS NOT NULL
+     UNION
+     SELECT g.CITY_CODE FROM CUSTOMER_AREA a
+       JOIN GEO_HIERARCHY g ON g.BRNCH = a.BRNCH AND g.GEO_LEVEL = 4 AND g.GEO_CODE LIKE a.GEO_CODE || '-%'
+      WHERE a.BRNCH = :b AND a.CUST_ID = :c AND a.ACTIVE = 'Y' AND a.AREA_DOC IS NULL
+        AND a.GEO_CODE IS NOT NULL`,
+    { b: brnch, c: customerCode },
+  );
+  return new Set(rows.filter((r) => /^\d+$/.test(r.DOC ?? '')).map((r) => String(Number(r.DOC))));
+}
+
+/**
+ * City rates for a product on a date (BR-PMT-01): lines of the latest approved rate sheet with the
+ * last freight rate per city; rate = booking − LFR. With a customer: only its areas (BR-PMT-09).
+ */
+export async function cityRates(tx, brnch, productCode, date, customerCode = null) {
   const sheet = await tx.one(
     `SELECT SERNO, WDATE FROM (
        SELECT m.SERNO, m.WDATE FROM AREA_RATES_M m
@@ -203,19 +234,22 @@ export async function cityRates(tx, brnch, productCode, date) {
                FROM ZONE_CITY_FRIEGHT_M fm JOIN ZONE_CITY_FRIEGHT_D fd ON fd.BRNCH = fm.BRNCH AND fd.SERNO = fm.SERNO
               WHERE fm.BRNCH = d.BRNCH AND fd.AREA_DOC = d.AREA_DOC AND fm.WDATE <= :d) AS LFR
        FROM AREA_RATES_D d JOIN AREA_RATES_P p ON p.BRNCH = d.BRNCH AND p.P_LNKNO = d.P_LNKNO
-      WHERE d.BRNCH = :b AND d.SERNO = :s AND p.PRODUCT_CODE = :p
+      WHERE d.BRNCH = :b AND d.SERNO = :s AND p.PRODUCT_CODE = :p AND d.AREA_DOC IS NOT NULL
       ORDER BY AREA_NAME, d.AREA_DOC`,
     { b: brnch, s: sheet.SERNO, p: productCode, d: toDate(date) },
   );
+  const allowed = customerCode ? await customerAreaDocs(tx, brnch, customerCode) : null;
   return {
     sheet: { serno: Number(sheet.SERNO), date: iso(sheet.WDATE) },
-    lines: rows.map((r) => ({
-      areaDoc: String(r.AREA_DOC),
-      areaName: r.AREA_NAME ?? null,
-      booking: n2(r.BOOKING_P),
-      freight: n2(r.LFR ?? r.FREIGHT),
-      rate: permitCityRate({ booking: r.BOOKING_P, freight: r.FREIGHT }, r.LFR),
-    })),
+    lines: rows
+      .filter((r) => !allowed || allowed.has(String(Number(r.AREA_DOC))))
+      .map((r) => ({
+        areaDoc: String(r.AREA_DOC),
+        areaName: r.AREA_NAME ?? null,
+        booking: n2(r.BOOKING_P),
+        freight: n2(r.LFR ?? r.FREIGHT),
+        rate: permitCityRate({ booking: r.BOOKING_P, freight: r.FREIGHT }, r.LFR),
+      })),
   };
 }
 
@@ -224,6 +258,14 @@ const audit = (tx, actor, brnch, no, action, extra = {}) =>
 
 /** Rates for the body's areas: given rate (override) or the sheet rate. */
 async function priced(tx, brnch, body) {
+  const allowed = await customerAreaDocs(tx, brnch, body.customerCode);
+  for (const a of body.areas) {
+    if (!allowed.has(String(Number(a.areaDoc))))
+      throw Errors.rule(
+        'BR-PMT-09',
+        `Area ${a.areaDoc} is not one of customer ${body.customerCode}'s areas: add it on the customer first`,
+      );
+  }
   const rates = await cityRates(tx, brnch, body.productCode, body.permitDate);
   const byDoc = new Map(rates.lines.map((l) => [l.areaDoc, l]));
   return body.areas.map((a) => {
@@ -542,7 +584,11 @@ export async function requestBalanceOverride(tx, actor, brnch, permitNo, reason)
   return { requestId: res.requestId, permit: await getPermit(tx, brnch, permitNo) };
 }
 
-/** BR-PMT-06: adjust issued area quantities (≥ dispatched); DO ledger Dr/Cr the difference. */
+/**
+ * BR-PMT-06: adjust issued area quantities (≥ dispatched); DO ledger Dr/Cr the difference.
+ * The issued rows are never changed (decision 1 Dec 2026): the adjustment is its own document
+ * PMT-A <n>.<branch> in PERMIT_ADJ_CITY, one row per changed area with the signed change.
+ */
 export async function adjustPermit(tx, actor, brnch, permitNo, rowVer, { lines, reason }) {
   const head = await getPermit(tx, brnch, permitNo);
   await balance.lockCustomer(tx, brnch, head.customerCode);
@@ -553,7 +599,7 @@ export async function adjustPermit(tx, actor, brnch, permitNo, rowVer, { lines, 
       `Permit ${permitNo} is ${p.status}; adjust an issued permit (edit a draft)`,
     );
   let delta = dec(0);
-  const today = businessDate(actor.now);
+  const changes = [];
   for (const l of lines) {
     const a = p.areas.find((x) => x.lnkno === l.lnkno);
     if (!a || a.status === 'CANCELLED') throw Errors.notFound(`Area line ${l.lnkno}`);
@@ -563,28 +609,9 @@ export async function adjustPermit(tx, actor, brnch, permitNo, rowVer, { lines, 
     if (diffQty.isZero()) continue;
     const diffAmt = dec(areaAmount(l.qtyTon, a.rate)).minus(dec(a.amount));
     delta = delta.plus(diffAmt);
-    await tx.exec(
-      `UPDATE PERMIT_DTL_CITY SET QTY = :q, AMOUNT = :amt, ROW_VER = ROW_VER + 1 WHERE BRNCH = :b AND LNKNO = :l`,
-      { q: l.qtyTon, amt: areaAmount(l.qtyTon, a.rate), b: brnch, l: a.lnkno },
-    );
-    await tx.exec(
-      `INSERT INTO PERMIT_ADJ_CITY (SERNO, WDATE, PERMIT_NO, LNKNO, AREA_DOC, QTY, CUSTOMER_CODE, CRATE, AMOUNT, COMPC, BRNCH)
-       VALUES (:s, :d, :n, :l, :ad, :q, :cu, :r, :amt, 1, :b)`,
-      {
-        s: await tx.nextId('SEQ_PERMIT_ADJ'),
-        d: toDate(today),
-        n: permitNo,
-        l: a.lnkno,
-        ad: a.areaDoc,
-        q: diffQty.toFixed(3),
-        cu: p.customerCode,
-        r: a.rate,
-        amt: diffAmt.toFixed(2),
-        b: brnch,
-      },
-    );
+    changes.push({ a, diffQty, diffAmt });
   }
-  if (delta.isZero()) throw Errors.validation('Nothing to adjust');
+  if (!changes.length) throw Errors.validation('Nothing to adjust');
   if (delta.gt(0)) {
     // an increase needs the balance again (BR-PMT-06)
     const bal = await balance.available(tx, {
@@ -599,26 +626,47 @@ export async function adjustPermit(tx, actor, brnch, permitNo, rowVer, { lines, 
         { shortfall: delta.minus(dec(bal.available)).toFixed(2) },
       );
   }
-  const newValue = dec(p.value).plus(delta);
-  const newQty = p.areas.reduce((s, a) => {
-    const l = lines.find((x) => x.lnkno === a.lnkno);
-    return s.plus(dec(l ? l.qtyTon : a.qtyTon));
-  }, dec(0));
+  const today = businessDate(actor.now);
+  const year = fiscalYearOf(actor.now);
+  const adjNo = await nextNumber(tx, { brnch, year, docType: 'PMT-A' });
+  const docNo = `${adjNo}.${brnch}`;
+  for (const { a, diffQty, diffAmt } of changes) {
+    await tx.exec(
+      `INSERT INTO PERMIT_ADJ_CITY (SERNO, WDATE, PERMIT_NO, LNKNO, AREA_DOC, QTY, CUSTOMER_CODE, CRATE, AMOUNT,
+         COMPC, BRNCH, ADJ_NO, ADJ_YEAR, REASON, CREATED_BY, CREATED_ON)
+       VALUES (:s, :d, :n, :l, :ad, :q, :cu, :r, :amt, 1, :b, :no, :y, :rs, :usr, :now)`,
+      {
+        s: await tx.nextId('SEQ_PERMIT_ADJ'),
+        d: toDate(today),
+        n: permitNo,
+        l: a.lnkno,
+        ad: a.areaDoc,
+        q: diffQty.toFixed(3),
+        cu: p.customerCode,
+        r: a.rate,
+        amt: diffAmt.toFixed(2),
+        b: brnch,
+        no: adjNo,
+        y: year,
+        rs: reason ?? null,
+        usr: actor.usrid,
+        now: actor.now,
+      },
+    );
+  }
+  const qtyChange = changes.reduce((s, c) => s.plus(c.diffQty), dec(0));
+  const newQty = dec(p.qtyTon).plus(qtyChange);
   // BR-QR-03: quantities changed → the old print is no longer valid
-  await bump(tx, actor, p, {
-    QTY: newQty.toFixed(3),
-    PERMIT_VALUE: newValue.toFixed(2),
-    QR_VER: p.qrVer + 1,
-  });
+  await bump(tx, actor, p, { QR_VER: p.qrVer + 1 });
   await ledger.post(tx, actor, [
     {
       brnch,
       customerCode: p.customerCode,
       ledgerType: 'DO',
       entryDate: today,
-      docType: 'DOA',
-      docYear: fiscalYearOf(actor.now),
-      docNo: `${permitNo}-${p.rowVer + 1}`,
+      docType: 'PMT-A',
+      docYear: year,
+      docNo,
       entryKind: 'ADJUST',
       narration: narration.adjust({
         what: 'permit',
@@ -627,12 +675,12 @@ export async function adjustPermit(tx, actor, brnch, permitNo, rowVer, { lines, 
         toTon: newQty.toFixed(3),
       }),
       ...(delta.gt(0) ? { debit: delta.toFixed(2) } : { credit: delta.abs().toFixed(2) }),
-      qtyTon: newQty.minus(dec(p.qtyTon)).abs().toFixed(3),
+      qtyTon: qtyChange.abs().toFixed(3),
     },
   ]);
   await audit(tx, actor, brnch, permitNo, 'ADJUST', {
     reason,
-    newValues: { lines, delta: delta.toFixed(2) },
+    newValues: { adjustment: `PMT-A ${docNo}`, lines, delta: delta.toFixed(2) },
   });
   return getPermit(tx, brnch, permitNo);
 }

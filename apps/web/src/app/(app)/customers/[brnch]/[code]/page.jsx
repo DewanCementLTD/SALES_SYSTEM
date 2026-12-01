@@ -104,7 +104,7 @@ function TabForm({ c, tab, lookups, canEdit, onSaved }) {
         <div className="mt-4 flex gap-2">
           {editing ? (
             <>
-              <Button type="submit" disabled={form.formState.isSubmitting}>
+              <Button key="save" type="submit" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
@@ -124,7 +124,17 @@ function TabForm({ c, tab, lookups, canEdit, onSaved }) {
               </Button>
             </>
           ) : (
-            <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+            // own key + preventDefault: otherwise React reuses this <button> as the Save submit
+            // button during the click and the browser submits the form (Edit looked dead)
+            <Button
+              key="edit"
+              type="button"
+              variant="outline"
+              onClick={(e) => {
+                e.preventDefault();
+                setEditing(true);
+              }}
+            >
               <Pencil className="size-4" /> Edit
             </Button>
           )}
@@ -344,7 +354,10 @@ function SummaryPanel({ c }) {
       </span>,
     ],
     ['Channel', c.channelName ?? c.channelCode],
-    ['Customer zone', c.zoneName ? `${c.zoneCode} · ${c.zoneName}` : (c.zoneCode ?? '—')],
+    [
+      c.brnch === 1 ? 'Report zone' : 'Zone',
+      c.zoneName ? `${c.zoneCode} · ${c.zoneName}` : (c.zoneCode ?? '—'),
+    ],
     ['Geography', c.geoPath.length ? c.geoPath.join(' › ') : 'not placed'],
     [
       'Created',

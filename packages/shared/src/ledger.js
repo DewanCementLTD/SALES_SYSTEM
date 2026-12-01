@@ -14,7 +14,8 @@ export const LEDGER_DOC_TYPES = Object.freeze([
   'BOUNCE', // cheque return of a BRV
   'DO',
   'PMT', // permit
-  'DOA', // DO / permit quantity adjustment
+  'DOA', // DO quantity adjustment
+  'PMT-A', // permit quantity adjustment (decision 1 Dec 2026)
   'CXL', // DO / permit cancellation (undispatched part)
   'INV', // sales invoice (DC ledger)
   'CN', // credit note

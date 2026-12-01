@@ -201,25 +201,32 @@ export function canTrade({ status, active }) {
   return { ok: true };
 }
 
-const pad2 = (code, what) => {
+const padN = (code, what, n) => {
   const c = String(code);
-  if (!/^[A-Z0-9]{1,2}$/.test(c))
+  if (!new RegExp(`^[A-Z0-9]{1,${n}}$`).test(c))
     throw new Error(`${what} code ${c} cannot be used in a customer code`);
-  return c.padStart(2, '0');
+  return c.padStart(n, '0');
 };
 
 /**
- * BR-CUS-03 customer code prefix (decision 20 Nov 2026): `Z-TT-AA-` for a one-character zone,
- * `ZZTT-AA-` for a two-character zone (the legacy Hattar form, e.g. 1001-21-001), so every code is
- * 11 characters (CUSTOMER_INFO.CUSTOMER_CODE VARCHAR2(11)). The channel is a field, not part of the code.
- * @param {{ zone: string, territory: string, area: string }} g geography codes (area level or deeper)
+ * BR-CUS-03 customer code prefix. Every code is 11 characters (CUSTOMER_INFO.CUSTOMER_CODE
+ * VARCHAR2(11)); the channel is a field, not part of the code.
+ * - Hattar (decision 20 Nov 2026): `Z-TT-AA-` for a one-character zone, `ZZTT-AA-` for a
+ *   two-character zone (the legacy Hattar form, e.g. 9-02-01-003, 1001-21-001).
+ * - Karachi (decision 1 Dec 2026): `ZTT-AAA-` (e.g. 121-101-001), because Karachi areas
+ *   (legacy districts) have up to 3 digits; the zone must be one character.
+ * @param {{ zone: string, territory: string, area: string, brnch?: number }} g geography codes
+ *   (area level or deeper) and the branch
  */
-export function customerCodePrefix({ zone, territory, area }) {
+export function customerCodePrefix({ zone, territory, area, brnch }) {
   const z1 = String(zone);
-  if (!/^[A-Z0-9]{1,2}$/.test(z1))
-    throw new Error(`Zone code ${z1} cannot be used in a customer code`);
-  const t = pad2(territory, 'Territory');
-  const a = pad2(area, 'Area');
+  if (Number(brnch) === 1) {
+    const z = padN(z1, 'Zone', 1);
+    return `${z}${padN(territory, 'Territory', 2)}-${padN(area, 'Area', 3)}-`;
+  }
+  padN(z1, 'Zone', 2); // validates; the zone is not padded
+  const t = padN(territory, 'Territory', 2);
+  const a = padN(area, 'Area', 2);
   return z1.length === 1 ? `${z1}-${t}-${a}-` : `${z1}${t}-${a}-`;
 }
 

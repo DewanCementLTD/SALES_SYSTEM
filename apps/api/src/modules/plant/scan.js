@@ -10,6 +10,7 @@ import { Errors } from '../../lib/errors.js';
 import { recordAudit } from '../audit/service.js';
 import { DO_STATUS_SQL, getDo } from '../do/service.js';
 import { PERMIT_STATUS_SQL, getPermit } from '../permits/service.js';
+import { lineQtySql } from '../permits/sql.js';
 
 const qrDocNoOfDo = (d) => `${d.doType}-${d.doNo}`;
 
@@ -140,7 +141,7 @@ export async function offlineCache(tx, { qrSecret, brnch, now, refreshMin }) {
   );
   const permits = await tx.many(
     `SELECT TO_CHAR(m.PERMIT_NO) AS PERMIT_NO, NVL(m.QR_VER, 1) AS QR_VER, ${PERMIT_STATUS_SQL} AS STATUS,
-            m.CUSTOMER_CODE, c.CUSTOMER_NAME, m.PRODUCT_CODE, d.LNKNO, d.AREA_DOC, d.QTY,
+            m.CUSTOMER_CODE, c.CUSTOMER_NAME, m.PRODUCT_CODE, d.LNKNO, d.AREA_DOC, ${lineQtySql()} AS QTY,
             NVL(d.DISPATCHED_TON, 0) AS DISPATCHED
        FROM PERMIT_MST_CITY m
        JOIN PERMIT_DTL_CITY d ON d.BRNCH = m.BRNCH AND d.PERMIT_NO = m.PERMIT_NO

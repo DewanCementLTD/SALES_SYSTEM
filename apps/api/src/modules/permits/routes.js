@@ -58,6 +58,7 @@ const zPermitFull = zPermit.extend({
       qtyTon: z.string(),
       rate: z.string(),
       amount: z.string(),
+      issuedTon: z.string(),
       dispatchedTon: z.string(),
       balanceTon: z.string(),
       status: z.string(),
@@ -71,9 +72,14 @@ const zPermitFull = zPermit.extend({
       date: zN,
       lnkno: z.number().nullable(),
       areaDoc: zN,
+      areaName: zN,
+      docNo: zN,
+      legacy: z.boolean(),
       qtyTon: z.string(),
       rate: zN,
       amount: zN,
+      reason: zN,
+      createdBy: zN,
     }),
   ),
 });
@@ -136,13 +142,24 @@ export default async function permitRoutes(app) {
       schema: {
         tags,
         summary:
-          'City rates of a product on a date: approved rate sheet, rate = booking − last freight (BR-PMT-01)',
-        querystring: z.object({ product: z.string().max(10), date: zIsoDate }),
+          'City rates of a product on a date: approved rate sheet, rate = booking − last freight (BR-PMT-01); with customer, only its areas (BR-PMT-09)',
+        querystring: z.object({
+          product: z.string().max(10),
+          date: zIsoDate,
+          customer: z.string().trim().max(11).optional(),
+        }),
       },
     },
     async (request) =>
       app.db.read(
-        (tx) => svc.cityRates(tx, request.session.brnch, request.query.product, request.query.date),
+        (tx) =>
+          svc.cityRates(
+            tx,
+            request.session.brnch,
+            request.query.product,
+            request.query.date,
+            request.query.customer ?? null,
+          ),
         request.txOpts('permits.rates'),
       ),
   );

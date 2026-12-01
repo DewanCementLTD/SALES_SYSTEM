@@ -5,19 +5,22 @@
 // Positive = receivable; negative = advance in brackets.
 import { businessDate } from '@dcl/shared';
 import { useQuery } from '@tanstack/react-query';
-import { BookOpen } from 'lucide-react';
+import { BookOpen, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { parseAsInteger, parseAsString, useQueryState } from 'nuqs';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
 import { EmptyState, PageHeader, ProblemAlert, Section } from '@/components/common/page';
 import { LedgerAmount } from '@/components/customers/balance-panel';
 import { CustomerPicker } from '@/components/customers/customer-picker';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { renderReport } from '@/lib/report-job';
 import { useSession } from '@/lib/session';
 
 /** First day of the fiscal year (1 July) of a YYYY-MM-DD date. */
@@ -94,6 +97,20 @@ export default function LedgerPage() {
     enabled: !!code && !!from && !!to && from <= to,
   });
   const st = q.data;
+  // download = the same statement as report R1 (DO) / R13 (DC), as PDF or Excel
+  const report = type === 'DO' ? 'r1' : 'r13';
+  const canDownload = s.can(`report.${report}`) && s.can('report.export');
+  const [busy, setBusy] = useState(null);
+  const download = async (format) => {
+    setBusy(format);
+    try {
+      await renderReport(report, format, { from, to, customer: code, brnch: String(brnch) });
+    } catch (e) {
+      toast.error(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
   return (
     <>
       <PageHeader
@@ -151,9 +168,41 @@ export default function LedgerPage() {
           title={st ? `${st.customerCode} · ${st.customerName ?? ''}` : 'Statement'}
           actions={
             st && (
-              <span className="text-sm text-muted-foreground">
-                Opening {fmtDate(st.from)}: <LedgerAmount value={st.opening} />
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm text-muted-foreground">
+                  Opening {fmtDate(st.from)}: <LedgerAmount value={st.opening} />
+                </span>
+                {canDownload && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => download('pdf')}
+                      disabled={!!busy}
+                    >
+                      {busy === 'pdf' ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <FileText className="size-4" />
+                      )}
+                      PDF
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => download('xlsx')}
+                      disabled={!!busy}
+                    >
+                      {busy === 'xlsx' ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="size-4" />
+                      )}
+                      Excel
+                    </Button>
+                  </>
+                )}
+              </div>
             )
           }
         >

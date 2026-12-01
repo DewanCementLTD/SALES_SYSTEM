@@ -1,8 +1,11 @@
 'use client';
 
 // Zone → Territory → Area → City picker (BR-CUS-03: a customer sits in an area or a city).
+// A level with a single choice is filled in automatically (Hattar's legacy 3 levels: the zone
+// repeats as the territory; decision 1 Dec 2026).
 import { GEO_LEVELS } from '@dcl/shared';
 import { useQuery } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -26,6 +29,11 @@ function LevelSelect({ level, parentCode, value, onChange, disabled }) {
     queryFn: () => api(`/geo/nodes${qs(params)}`),
     enabled,
   });
+  const items = list.data?.items ?? [];
+  const only = level > 1 && enabled && !value && !disabled && items.length === 1 ? items[0] : null;
+  useEffect(() => {
+    if (only) onChange(only.geoCode);
+  }, [only, onChange]);
   const lv = GEO_LEVELS[level - 1];
   const id = `geo-${lv.field}`;
   return (
@@ -39,7 +47,7 @@ function LevelSelect({ level, parentCode, value, onChange, disabled }) {
           <SelectValue placeholder={enabled ? `Select ${lv.name.toLowerCase()}` : '—'} />
         </SelectTrigger>
         <SelectContent>
-          {(list.data?.items ?? []).map((n) => (
+          {items.map((n) => (
             <SelectItem key={n.geoCode} value={n.geoCode}>
               {n.code} · {n.name}
             </SelectItem>

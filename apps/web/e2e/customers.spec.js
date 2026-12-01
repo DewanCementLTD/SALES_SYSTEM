@@ -30,6 +30,12 @@ test('P1-03: find a legacy customer and open its tabs', async ({ page }) => {
   await page.getByRole('tab', { name: 'Sales tax' }).click();
   await expect(page.getByLabel('Sales tax type')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/13-customer-detail.png` });
+  // Information can be edited
+  await page.getByRole('tab', { name: 'Information' }).click();
+  await expect(page.getByLabel('Customer name')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Customer name')).toBeEnabled();
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await page.getByRole('tab', { name: 'Blocks' }).click();
   await expect(page.getByText('Legacy block groups (read-only)')).toBeVisible();
 });
@@ -42,8 +48,8 @@ test('P1-03: create a customer — code preview, pending approval, contacts norm
   await pick(page, 'Zone', /KARACHI/);
   await pick(page, 'Territory', /KHI-5/);
   await pick(page, 'Area', /DISTRICT WEST/);
-  await expect(page.getByText(/^1-12-01-\d{3}$/)).toBeVisible();
-  await pick(page, 'Customer zone', /KARACHI/);
+  await expect(page.getByText(/^112-001-\d{3}$/)).toBeVisible(); // Karachi ZTT-AAA-NNN
+  await pick(page, 'Report zone', /KARACHI/);
   await page.getByLabel('Customer name').fill('E2E CEMENT TRADERS');
   await pick(page, 'Channel', /DIRECT DEALER/);
   await page.getByLabel('Mobile').fill('0300 1234567');

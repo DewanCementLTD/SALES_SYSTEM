@@ -27,6 +27,9 @@ test('P1-08: customer balance card → ledger statement (R13 / R1)', async ({ pa
   await expect(page.getByText('Closing balance', { exact: false })).toBeVisible();
   await page.getByRole('tab', { name: 'DO based (R1)' }).click();
   await expect(page).toHaveURL(/type=DO/);
+  // the statement downloads as report R1 / R13
+  await expect(page.getByRole('button', { name: 'PDF' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Excel' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/20-customer-ledger.png` });
 });
 

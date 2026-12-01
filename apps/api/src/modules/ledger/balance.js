@@ -12,6 +12,7 @@ import {
   unusedCredit,
 } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
+import { lineQtySql } from '../permits/sql.js';
 import * as ledger from './service.js';
 
 /** DO states whose undispatched part is an open commitment. */
@@ -46,7 +47,7 @@ export async function openCommitments(tx, brnch, code) {
   );
   const ps = inList('ps', OPEN_PERMIT_STATES);
   const permits = await tx.many(
-    `SELECT m.PERMIT_NO, d.LNKNO, d.AREA_DOC, m.PRODUCT_CODE, m.DOC_STATUS, d.QTY, d.DISPATCHED_TON,
+    `SELECT m.PERMIT_NO, d.LNKNO, d.AREA_DOC, m.PRODUCT_CODE, m.DOC_STATUS, ${lineQtySql()} AS QTY, d.DISPATCHED_TON,
             d.CRATE
        FROM PERMIT_MST_CITY m
        JOIN PERMIT_DTL_CITY d ON d.BRNCH = m.BRNCH AND d.PERMIT_NO = m.PERMIT_NO

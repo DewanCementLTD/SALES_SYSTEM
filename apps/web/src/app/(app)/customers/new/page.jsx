@@ -86,30 +86,37 @@ export default function NewCustomerPage() {
             {form.formState.errors.geoCode && (
               <p className="mt-2 text-xs text-danger">{form.formState.errors.geoCode.message}</p>
             )}
-            <div className="mt-4 max-w-sm space-y-1.5">
-              <Label htmlFor="zoneCode">Customer zone</Label>
-              <Controller
-                control={form.control}
-                name="zoneCode"
-                render={({ field }) => (
-                  <Select value={field.value || ''} onValueChange={field.onChange}>
-                    <SelectTrigger id="zoneCode" className="w-full">
-                      <SelectValue placeholder="Same as geography zone" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(lookups.data?.['customer-zones'] ?? []).map((z) => (
-                        <SelectItem key={z.value} value={z.value}>
-                          {z.value} · {z.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+            {/* Hattar: the report zone is the geography zone (same list), filled by the API */}
+            {s.branch === 1 && (
+              <div className="mt-4 max-w-sm space-y-1.5">
+                <Label htmlFor="zoneCode">Report zone</Label>
+                <Controller
+                  control={form.control}
+                  name="zoneCode"
+                  render={({ field }) => (
+                    <Select value={field.value || ''} onValueChange={field.onChange}>
+                      <SelectTrigger id="zoneCode" className="w-full">
+                        <SelectValue placeholder="Choose the report zone" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(lookups.data?.['customer-zones'] ?? []).map((z) => (
+                          <SelectItem key={z.value} value={z.value}>
+                            {z.value} · {z.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Karachi&apos;s old zone list (ZONE_DESC, 001 Karachi … 009) used to group reports.
+                  It is not the geography zone above.
+                </p>
+                {form.formState.errors.zoneCode && (
+                  <p className="text-xs text-danger">{form.formState.errors.zoneCode.message}</p>
                 )}
-              />
-              {form.formState.errors.zoneCode && (
-                <p className="text-xs text-danger">{form.formState.errors.zoneCode.message}</p>
-              )}
-            </div>
+              </div>
+            )}
           </Section>
           {CREATE_TABS.map((tab) => (
             <Section key={tab} title={CUSTOMER_TABS.find((x) => x.id === tab).label}>
