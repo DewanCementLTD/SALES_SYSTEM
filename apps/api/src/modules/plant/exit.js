@@ -31,7 +31,11 @@ export async function exitChecklist(tx, gp) {
     missing.push(`Gate pass is ${gp.status.toLowerCase()}, not invoiced`);
   const notInvoiced = gp.lines.filter((l) => l.status !== 'INVOICED');
   if (notInvoiced.length)
-    missing.push(`DC lines not invoiced: DO ${notInvoiced.map((l) => l.doNo).join(', ')}`);
+    missing.push(
+      gp.route === 'PMT'
+        ? `Delivery memos not invoiced: DM ${notInvoiced.map((l) => l.dmNo).join(', ')}`
+        : `DC lines not invoiced: DO ${notInvoiced.map((l) => l.doNo).join(', ')}`,
+    );
   if (!['OK', 'OVERRIDDEN'].includes(gp.varianceStatus ?? ''))
     missing.push(`Weight variance is ${gp.varianceStatus ?? 'not weighed'}`);
   const noFbr = invoices.filter((i) => !i.fbrInvoiceNo);

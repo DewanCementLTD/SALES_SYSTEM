@@ -32,7 +32,7 @@ const columns = [
     header: 'DC',
     cell: ({ row }) => (
       <span className="font-mono">
-        {row.original.dcType} {row.original.dcNo}
+        {row.original.route === 'PMT' ? 'DM' : row.original.dcType} {row.original.dcNo}
       </span>
     ),
   },

@@ -1,5 +1,6 @@
 // TASKS P3-04: gate-in screen (scan check, documents, truck form) and plant queue. Sandbox API.
 import { expect, test } from '@playwright/test';
+import { signQr } from '@dcl/shared';
 
 const USER = process.env.E2E_USER;
 const PASSWORD = process.env.E2E_PASSWORD;
@@ -19,14 +20,31 @@ test('P3-04: gate-in refuses a non-DCL QR and keeps the issue button off without
   await login(page);
   await page.goto('/plant/gate-in');
   await expect(page.getByRole('heading', { level: 1, name: 'Gate-in' })).toBeVisible();
-  await expect(page.getByText('No DO yet.')).toBeVisible();
+  await expect(page.getByText('No document yet.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Issue gate pass and DC' })).toBeDisabled();
-  await page.getByLabel('Scan the DO QR (or paste it)').fill('HELLO-NOT-A-QR');
+  await page.getByLabel('Scan the DO or permit QR (or paste it)').fill('HELLO-NOT-A-QR');
   await page.getByRole('button', { name: 'Check' }).click();
   await expect(
     page.getByRole('alert').filter({ hasText: 'This is not a DCL document QR' }),
   ).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/32-gate-in.png`, fullPage: true });
+});
+
+test('P3-04: a scanned permit adds its open areas for a delivery memo', async ({ page }) => {
+  await login(page);
+  await page.goto('/plant/gate-in');
+  // the permit print's QR, signed with the sandbox API's secret (legacy permit, QR version 1)
+  const qr = await signQr(
+    { docType: 'PMT', brnch: 1, docNo: '2027639.1', ver: 1 },
+    process.env.QR_SECRET,
+  );
+  await page.getByLabel('Scan the DO or permit QR (or paste it)').fill(qr);
+  await page.getByRole('button', { name: 'Check' }).click();
+  await expect(page.getByLabel(/^Planned bags for Permit 2027639.1/)).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Issue gate pass and delivery memo' }),
+  ).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/32b-gate-in-permit.png`, fullPage: true });
 });
 
 test('P3-04: plant queue lists the trucks inside', async ({ page }) => {
@@ -77,7 +95,7 @@ test('P3-10: offline gate-in checks QRs against the cached documents (BR-OFF-02)
   await expect(page.getByRole('heading', { level: 1, name: 'Gate-in' })).toBeVisible();
   await context.setOffline(true);
   await expect(page.getByText('Offline: work is saved on this tablet.')).toBeVisible();
-  await page.getByLabel('Scan the DO QR (or paste it)').fill('DCL|DO|1|OS-1|1|abc');
+  await page.getByLabel('Scan the DO or permit QR (or paste it)').fill('DCL|DO|1|OS-1|1|abc');
   await page.getByRole('button', { name: 'Check' }).click();
   await expect(page.getByRole('alert').filter({ hasText: /offline check/ })).toBeVisible();
   await context.setOffline(false);
@@ -86,7 +104,7 @@ test('P3-10: offline gate-in checks QRs against the cached documents (BR-OFF-02)
 test('P3-10: camera scanning opens from the gate-in screen', async ({ page }) => {
   await login(page);
   await page.goto('/plant/gate-in');
-  await page.getByRole('button', { name: 'Scan the DO QR with the camera' }).click();
+  await page.getByRole('button', { name: 'Scan the DO or permit QR with the camera' }).click();
   await expect(page.getByRole('dialog', { name: 'Scan the QR code' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);

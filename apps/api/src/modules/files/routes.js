@@ -20,6 +20,7 @@ export const FILE_PERMISSION = {
   ORDER_CONFIRM: P.oc.print,
   CASH_CHEQUE_RECEIPTS: P.brv.print,
   FH_DELIVERY_CHALLAN: P.dc.print,
+  FH_DELIVERY_MEMO: P.dc.print, // permit-route delivery memo print
   SALES_INVOICE: P.invoice.print,
   CREDIT_NOTE: P.note.print,
   REPORT: P.report.export, // report PDF / Excel (P5-01)

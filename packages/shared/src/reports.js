@@ -35,6 +35,21 @@ export const zLedgerReportParams = z
 /** R7: balances as on one date. */
 export const zAsOfParams = z.object({ brnch: zBranchParam, asOf: zIsoDate });
 
+/** R10: open DOs as on one date, one customer or all. */
+export const zOutstandingDoParams = zAsOfParams.extend({
+  customer: z.string().trim().max(11).optional(),
+});
+
+/** R11: permits dated in the range, one customer or all. */
+export const zPermitDispatchParams = z
+  .object({
+    brnch: zBranchParam,
+    from: zIsoDate,
+    to: zIsoDate,
+    customer: z.string().trim().max(11).optional(),
+  })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'The range ends before it starts' });
+
 /** R8 / R9: date range and an optional customer code range (codes compare as text, like legacy). */
 export const zCustomerRangeParams = z
   .object({
@@ -133,17 +148,17 @@ export const REPORTS = Object.freeze({
   r10: {
     code: 'r10',
     title: 'Outstanding D.O',
-    params: zRange,
-    form: ['asOf'],
-    built: false,
+    params: zOutstandingDoParams,
+    form: ['asOf', 'customer'],
+    built: true,
     groupBy: 'Customer → DO',
   },
   r11: {
     code: 'r11',
     title: 'Permit Vs Dispatch',
-    params: zRange,
-    form: ['range'],
-    built: false,
+    params: zPermitDispatchParams,
+    form: ['range', 'customer'],
+    built: true,
     groupBy: 'Customer → permit → dispatch',
   },
   r12: {
@@ -300,6 +315,35 @@ export const R7_COLUMNS = Object.freeze([
   col('advance', 'Advance', 'money', 16),
   col('sd', 'S.D', 'money', 14),
   col('net', 'Net', 'money', 16),
+]);
+
+/** R10 Outstanding D.O (spec): open quantity and value per DO, grouped by customer. */
+export const R10_COLUMNS = Object.freeze([
+  col('doNo', 'D.O #', 'text', 18),
+  col('date', 'D.O date', 'date', 11),
+  col('product', 'Product', 'text', 10),
+  col('qtyTon', 'D.O qty', 'qty', 12),
+  col('dispatchedTon', 'Dispatched', 'qty', 12),
+  col('openTon', 'Open qty', 'qty', 12),
+  col('rate', 'Rate / ton', 'money', 12),
+  col('value', 'Value', 'money', 16),
+]);
+
+/**
+ * R11 Permit Vs Dispatch (spec): booking line per permit area, its dispatches (delivery memos)
+ * under it, totals per permit and customer.
+ */
+export const R11_COLUMNS = Object.freeze([
+  col('permit', 'Permit # / DM #', 'text', 18),
+  col('date', 'Date', 'date', 11),
+  col('product', 'Product', 'text', 8),
+  col('city', 'City', 'text', 24),
+  col('bilty', 'Bilty #', 'text', 12),
+  col('qty', 'Booked (t)', 'qty', 12),
+  col('rate', 'Rate', 'money', 11),
+  col('amount', 'Amount', 'money', 15),
+  col('dispatched', 'Dispatched (t)', 'qty', 13),
+  col('balance', 'Balance (t)', 'qty', 12),
 ]);
 
 /** "01-11-2026 to 30-11-2026 · customer 912-351" — the parameter line under the title. */

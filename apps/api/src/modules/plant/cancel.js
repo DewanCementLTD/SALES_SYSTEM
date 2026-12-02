@@ -5,12 +5,14 @@
 //   CANCELLED (numbers not reused), DC-ledger rows reversed, DO dispatched quantity restored, DC
 //   CANCELLED, gate pass ABORTED (the truck is unloaded inside the plant).
 // - an invoice with an FBR number: no cancel; a credit note (type 004, sales return) instead.
+// Permit route: the delivery memos are cancelled and the permit area's dispatched tons restored.
 import { dec, fiscalYearOf, businessDate, reversalEntry } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
 import { onApproved, onRejected, requestApproval } from '../approvals/service.js';
 import { recordAudit } from '../audit/service.js';
 import { getDo } from '../do/service.js';
 import * as ledger from '../ledger/service.js';
+import { DM_DC_TYPE, addDispatched, cancelMemos } from './dm.js';
 import { getGatePass } from './gate.js';
 
 const ENTITY = 'GATE_PASS';
@@ -22,6 +24,10 @@ async function lockGatePass(tx, gpId) {
 }
 
 async function cancelDcRows(tx, actor, gp, reason) {
+  if (gp.route === 'PMT') {
+    await cancelMemos(tx, gp, reason);
+    return;
+  }
   if (!gp.dcNo) return;
   const k = { b: gp.brnch, t: gp.dcType, n: gp.dcNo };
   await tx.exec(
@@ -72,7 +78,8 @@ export async function abort(tx, actor, gpId, reason) {
 
 async function invoicesForCancel(tx, gp) {
   return tx.many(
-    `SELECT INVOICE_ID, INVOICE_NO, INVOICE_YEAR, STATUS, FBR_INVOICE_NO, DO_NO, QTY_TON, PRODUCT_CODE
+    `SELECT INVOICE_ID, INVOICE_NO, INVOICE_YEAR, STATUS, FBR_INVOICE_NO, DO_NO, QTY_TON, PRODUCT_CODE,
+            TO_CHAR(PERMIT_NO) AS PERMIT_NO_S, PERMIT_LNKNO, DM_NO
        FROM SALES_INVOICE WHERE GP_ID = :g AND STATUS <> 'CANCELLED' ORDER BY INVOICE_NO FOR UPDATE`,
     { g: gp.gpId },
   );
@@ -129,9 +136,19 @@ async function applyCancel(tx, actor, gp, reason, requestId) {
         open.map((r) =>
           reversalEntry(r, {
             entryDate: businessDate(actor.now),
-            narration: `Cancelled INV # ${inv.INVOICE_NO} · DC # ${gp.dcNo}`,
+            narration: `Cancelled INV # ${inv.INVOICE_NO} · ${inv.DM_NO ? `DM # ${inv.DM_NO}` : `DC # ${gp.dcNo}`}`,
           }),
         ),
+      );
+    // permit area dispatched quantity back (permit route)
+    if (inv.PERMIT_LNKNO !== null && inv.PERMIT_LNKNO !== undefined)
+      await addDispatched(
+        tx,
+        actor,
+        gp.brnch,
+        inv.PERMIT_NO_S,
+        Number(inv.PERMIT_LNKNO),
+        dec(inv.QTY_TON).negated().toFixed(3),
       );
     // DO dispatched quantity back
     const line = gp.lines.find((l) => l.invoiceId === Number(inv.INVOICE_ID));
@@ -176,11 +193,15 @@ async function applyCancel(tx, actor, gp, reason, requestId) {
 
 /** POST /plant/dc/{brnch}/{dcType}/{dcNo}/cancel: approval DC_CANCEL, or at once without a rule. */
 export async function requestDcCancel(tx, actor, { brnch, dcType, dcNo }, reason) {
+  // permit route: DC type DM, number = the first DM number of the gate pass (GATE_PASS.DC_NO)
   const g = await tx.one(
-    'SELECT GP_ID FROM FH_DELIVERY_CHALLAN WHERE BRNCH = :b AND DC_TYPE = :t AND DC_NO = :n',
+    dcType === DM_DC_TYPE
+      ? `SELECT GP_ID FROM GATE_PASS WHERE BRNCH = :b AND ROUTE = 'PMT' AND DC_TYPE = :t AND DC_NO = :n`
+      : 'SELECT GP_ID FROM FH_DELIVERY_CHALLAN WHERE BRNCH = :b AND DC_TYPE = :t AND DC_NO = :n',
     { b: brnch, t: dcType, n: dcNo },
   );
-  if (!g?.GP_ID) throw Errors.notFound(`DC ${dcType} ${dcNo}`);
+  if (!g?.GP_ID)
+    throw Errors.notFound(`${dcType === DM_DC_TYPE ? 'Delivery memo' : 'DC'} ${dcType} ${dcNo}`);
   const gp = await lockGatePass(tx, Number(g.GP_ID));
   if (gp.status === 'EXITED')
     throw Errors.rule('BR-DC-CXL-03', 'The truck has left: issue a credit note (type 004) instead');

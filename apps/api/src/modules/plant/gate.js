@@ -2,7 +2,7 @@
 // (vehicle free BR-GATE-04, transporter, bilty BR-GATE-02, documents open and combinable BR-GATE-03,
 // planned ≤ what is left BR-DC-02), GATE_PASS row, DC number from DOC_SEQUENCE (BR-GATE-06) and the
 // legacy DC header + lines (FH_DELIVERY_CHALLAN / FH_DEL_CHALLAN_DETAIL) with the new columns.
-// DO route only for now: the permit route (FH_DELIVERY_MEMO) waits for the column mapping.
+// Permit route: delivery memos in FH_DELIVERY_MEMO, one per area line (dm.js).
 import {
   GATE_PASS_OPEN_STATES,
   businessDate,
@@ -12,11 +12,12 @@ import {
   overPlanProblem,
   plannedOf,
 } from '@dcl/shared';
-import { AppError, Errors } from '../../lib/errors.js';
+import { Errors } from '../../lib/errors.js';
 import { recordAudit } from '../audit/service.js';
 import { getDo } from '../do/service.js';
 import { nextNumber } from '../numbering/service.js';
 import { SettingsReader } from '../settings/service.js';
+import { DM_DC_TYPE, dmLines, insertMemos, permitLines } from './dm.js';
 
 const ENTITY = 'GATE_PASS';
 const OPEN_DO = ['ISSUED', 'PARTLY_DISPATCHED'];
@@ -85,6 +86,7 @@ export async function getGatePass(tx, gpId) {
   const r = await tx.one(`SELECT ${GP_COLS} FROM ${GP_FROM} WHERE g.GP_ID = :id`, { id: gpId });
   if (!r) throw Errors.notFound(`Gate pass ${gpId}`);
   const gp = mapGatePass(r);
+  if (gp.route === 'PMT') return { ...gp, lines: await dmLines(tx, gp) };
   const lines =
     gp.route === 'DO' && gp.dcNo
       ? await tx.many(
@@ -151,12 +153,6 @@ export async function gateIn(tx, actor, brnch, body) {
     });
     if (same) return { ...(await getGatePass(tx, Number(same.GP_ID))), replay: true };
   }
-  if (body.route !== 'DO')
-    throw new AppError(
-      'not_available',
-      501,
-      'Gate-in for permits is not available yet: the delivery memo (FH_DELIVERY_MEMO) mapping is being confirmed',
-    );
   const settings = new SettingsReader(tx);
   // BR-GATE-02
   if ((await settings.bool(brnch, 'BILTY_REQUIRED')) && !body.biltyNo)
@@ -178,6 +174,8 @@ export async function gateIn(tx, actor, brnch, body) {
       `Vehicle ${body.vehicleNo} already has open gate pass ${busy.GP_ID} (${busy.STATUS})`,
       { gpId: Number(busy.GP_ID) },
     );
+
+  if (body.route === 'PMT') return gateInPermit(tx, actor, brnch, body, settings, tr);
 
   // documents, locked so two gates cannot plan the same balance
   const seen = new Set();
@@ -321,6 +319,84 @@ export async function gateIn(tx, actor, brnch, body) {
       vehicleNo: body.vehicleNo,
       dcNo,
       docs: lines.map((l) => ({ doNo: l.o.doNo, ...l.plan })),
+    },
+  });
+  return getGatePass(tx, gpId);
+}
+
+/** Permit route of POST /plant/gate-passes: gate pass + one delivery memo per area line. */
+async function gateInPermit(tx, actor, brnch, body, settings, tr) {
+  const lines = await permitLines(
+    tx,
+    brnch,
+    body,
+    await settings.num(brnch, 'WEIGHT_TOLERANCE_KG'),
+  );
+  // BR-GATE-03: same customer and product
+  const problem = combineProblem(
+    lines.map((l) => ({ customerCode: l.p.customerCode, productCode: l.p.productCode })),
+    'PMT',
+  );
+  if (problem) throw Errors.rule('BR-GATE-03', problem);
+  const first = lines[0];
+  const areasOnTruck = new Set(lines.map((l) => l.a.areaDoc));
+  const destArea =
+    areasOnTruck.size === 1 ? String(first.a.areaDoc ?? '').slice(0, 15) || null : null;
+  const totalKg = lines.reduce((s, l) => s + l.plan.plannedKg, 0);
+  const totalBags =
+    body.packingType === 'BAG' ? lines.reduce((s, l) => s + l.plan.plannedBags, 0) : null;
+  const year = fiscalYearOf(actor.now);
+  const today = new Date(`${businessDate(actor.now)}T00:00:00+05:00`);
+  const gpId = await tx.nextId('SEQ_GATE_PASS');
+  // the gate pass shows its first DM number (BR-GATE-06)
+  await tx.exec(
+    `INSERT INTO GATE_PASS (GP_ID, BRNCH, COMPC, STATUS, ROUTE, CUSTOMER_CODE, DC_TYPE, DEST_AREA,
+       PACKING_TYPE, VEHICLE_NO, DRIVER_CNIC, DRIVER_NAME, DRIVER_MOBILE, TRANSP_CODE, BILTY_NO, DC_YEAR,
+       PLANNED_BAGS, PLANNED_KG, GATE_IN_ON, GATE_IN_BY, CLIENT_ID, DEVICE_ID, CREATED_ON, ROW_VER)
+     VALUES (:id, :b, 1, 'IN', 'PMT', :c, :t, :da, :pk, :v, :cn, :dn, :dm, :tc, :bl, :y, :bg, :kg, :now,
+       :u, :cid, :dev, :now, 1)`,
+    {
+      id: gpId,
+      b: brnch,
+      c: first.p.customerCode,
+      t: DM_DC_TYPE,
+      da: destArea,
+      pk: body.packingType,
+      v: body.vehicleNo,
+      cn: body.driver.cnic,
+      dn: body.driver.name,
+      dm: body.driver.mobile,
+      tc: body.transpCode,
+      bl: body.biltyNo ?? null,
+      y: year,
+      bg: totalBags,
+      kg: totalKg,
+      now: actor.now,
+      u: actor.usrid,
+      cid: body.clientId ?? null,
+      dev: actor.deviceId ?? null,
+    },
+  );
+  const { firstDmNo, dmNos } = await insertMemos(tx, actor, {
+    brnch,
+    year,
+    today,
+    gpId,
+    body,
+    lines,
+    transpName: tr.TRANSP_NAME ?? null,
+  });
+  await tx.exec('UPDATE GATE_PASS SET DC_NO = :n WHERE GP_ID = :id', { n: firstDmNo, id: gpId });
+  await recordAudit(tx, actor.audit, {
+    entity: ENTITY,
+    key: String(gpId),
+    action: 'GATE_IN',
+    brnch,
+    newValues: {
+      route: 'PMT',
+      vehicleNo: body.vehicleNo,
+      dmNos,
+      docs: lines.map((l) => ({ permitNo: l.p.permitNo, lnkno: l.a.lnkno, ...l.plan })),
     },
   });
   return getGatePass(tx, gpId);

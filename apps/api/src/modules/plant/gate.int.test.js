@@ -178,9 +178,14 @@ describe('gate-in, DO route (P3-04)', () => {
     );
     const pmt = await gate.post(
       '/api/v1/plant/gate-passes',
-      { ...body(transp, [{ permitNo: '20272301.2', lnkno: 1, plannedBags: 20 }]), route: 'PMT' },
+      {
+        ...body(transp, [{ permitNo: '20272301.2', lnkno: 1, plannedBags: 20 }], {
+          vehicleNo: 'LES-4',
+        }),
+        route: 'PMT',
+      },
       idem(),
     );
-    expect(pmt.statusCode).toBe(501);
+    expect(pmt.statusCode).toBe(404); // permit route is built (dm.int.test.js); no such permit here
   });
 });

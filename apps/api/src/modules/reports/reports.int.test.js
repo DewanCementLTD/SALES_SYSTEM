@@ -517,3 +517,99 @@ describe('reports R5, R6, R7 (P5-05)', () => {
     expect(r7.paramText).toBe('As on 30-11-2026 · Karachi');
   });
 });
+
+describe('reports R10, R11 (P5-06)', () => {
+  it('R10: open DOs as on a date with open tons × DO rate; dispatched and later DOs are out', async () => {
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    await t.db.withTx(async (tx) => {
+      for (const [no, date, qty, disp] of [
+        ['22799000021', '2026-11-05', 35, 10], // 25 t open
+        ['22799000022', '2026-11-06', 15, 15], // fully dispatched
+        ['22799000023', '2026-12-05', 20, 0], // after the date
+      ])
+        await tx.exec(
+          `INSERT INTO DELIVERY_ORDER (DEL_ORDER_NO, DO_TYPE, BRNCH, COMPC, YEAR, CUSTOMER_CODE, ORDER_NO,
+             SR_NO, ORDER_DATE, SCHED_DATE, DO_QUANTITY, QTY_TYPE, CANCEL_CODE, POST, DOC_STATUS, ROW_VER,
+             DO_RATE, DO_VALUE, PRODUCT_CODE, DISPATCHED_TON, QR_VER, CREATED_BY, CREATED_ON)
+           VALUES (:n, 'OS', 1, 1, 2027, '912-351', 227000758, 1, :d, :d, :q, 'TONS', 'N', 'N', :st, 1,
+             24300, :v, 'OPC', :disp, 1, 'test', :d)`,
+          {
+            n: no,
+            d: new Date(`${date}T00:00:00+05:00`),
+            q: qty,
+            v: qty * 24300,
+            disp,
+            st: disp >= qty ? 'DISPATCHED' : disp > 0 ? 'PARTLY_DISPATCHED' : 'ISSUED',
+          },
+        );
+    });
+    const r = await fm.get('/api/v1/reports/r10?asOf=2026-11-30&customer=912-351');
+    expect(r.statusCode, r.body).toBe(200);
+    const doc = r.json();
+    const rows = doc.groups.flatMap((g) => g.rows);
+    expect(rows.find((x) => x.doNo === 'OS 22799000021')).toMatchObject({
+      qtyTon: '35.000',
+      dispatchedTon: '10.000',
+      openTon: '25.000',
+      value: '607500.00',
+    });
+    expect(rows.some((x) => /2279900002[23]$/.test(x.doNo))).toBe(false);
+    const sum = rows.reduce((s, x) => s.plus(x.value), dec(0));
+    expect(doc.totals.value).toBe(sum.toFixed(2));
+  });
+
+  it('R11: permit area booking, its invoiced delivery memos, totals per permit and customer', async () => {
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    const PERMIT = '2799000002.1';
+    await t.db.withTx(async (tx) => {
+      const l = await tx.one(
+        'SELECT NVL(MAX(LNKNO), 0) + 1 AS L FROM PERMIT_DTL_CITY WHERE BRNCH = 1',
+      );
+      const d = new Date('2026-11-10T00:00:00+05:00');
+      await tx.exec(
+        `INSERT INTO PERMIT_MST_CITY (PERMIT_NO, BRNCH, COMPC, PERMIT_DATE, CUSTOMER_CODE, QTY, PRODUCT_CODE,
+           YEAR, DOC_STATUS, ROW_VER, PERMIT_VALUE, QR_VER, CREATED_BY, CREATED_ON)
+         VALUES (:n, 1, 1, :d, '912-351', 40, 'OPC', 2027, 'PARTLY_DISPATCHED', 1, 972000, 1, 'test', :d)`,
+        { n: PERMIT, d },
+      );
+      await tx.exec(
+        `INSERT INTO PERMIT_DTL_CITY (PERMIT_NO, LNKNO, AREA_DOC, QTY, CUSTOMER_CODE, CRATE, AMOUNT, COMPC,
+           BRNCH, DISPATCHED_TON, AREA_STATUS, ROW_VER)
+         VALUES (:n, :l, '519', 40, '912-351', 24300, 972000, 1, 1, 12, 'OPEN', 1)`,
+        { n: PERMIT, l: l.L },
+      );
+      // a legacy memo (no gate pass) of 12 t and a cancelled one that does not count
+      for (const [no, cancel] of [
+        [99000001, 'N'],
+        [99000002, 'Y'],
+      ])
+        await tx.exec(
+          `INSERT INTO FH_DELIVERY_MEMO (DM_NO, DM_DATE, DOC_NO, CUSTOMER_CODE, PRODUCT_CODE, DC_TYPE,
+             SALES_TAX_TYPE, QUANTITY, RETAIL_PRICE, AREA_CODE, PACKING_TYPE, CANCEL_CODE, TRANSP_CODE,
+             INVOICE_NO, INVOICE_DATE, YEAR, PERMIT_NO, BILTY, LNKNO, RATE_PERMIT, COMPC, BRNCH)
+           VALUES (:no, :d, :no, '912-351', 'OPC', 'DM', 'U', 12, 24300, '519', 'BAG', :cx, '001',
+             0, :d, 2027, :n, 4455, :l, 24300, 1, 1)`,
+          { no, d: new Date('2026-11-12T00:00:00+05:00'), cx: cancel, n: PERMIT, l: l.L },
+        );
+    });
+    const r = await fm.get('/api/v1/reports/r11?from=2026-11-10&to=2026-11-10&customer=912-351');
+    expect(r.statusCode, r.body).toBe(200);
+    const doc = r.json();
+    const g = doc.groups.find((x) => x.title.startsWith('912-351'));
+    const i = g.rows.findIndex((x) => x.permit === PERMIT);
+    expect(g.rows[i]).toMatchObject({
+      city: '519 Nawabshah',
+      qty: '40.000',
+      amount: '972000.00',
+      dispatched: '12.000',
+      balance: '28.000',
+    });
+    expect(g.rows[i + 1]).toMatchObject({
+      permit: '  DM 99000001',
+      bilty: '4455',
+      dispatched: '12.000',
+    });
+    expect(g.rows[i + 2]).toMatchObject({ permit: `Permit ${PERMIT} total`, balance: '28.000' });
+    expect(g.rows.some((x) => x.permit === '  DM 99000002')).toBe(false);
+  });
+});

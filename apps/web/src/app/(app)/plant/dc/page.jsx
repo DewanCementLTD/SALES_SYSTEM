@@ -70,7 +70,9 @@ export default function DcInvoicesPage() {
       header: 'DC',
       cell: ({ row }) => (
         <span className="font-mono">
-          {row.original.dcType} {row.original.dcNo}
+          {row.original.srcKind === 'DM'
+            ? `DM ${row.original.dmNo}`
+            : `${row.original.dcType} ${row.original.dcNo}`}
         </span>
       ),
     },
@@ -80,7 +82,11 @@ export default function DcInvoicesPage() {
       cell: ({ row }) => <span className="font-mono">{row.original.invoiceNo}</span>,
     },
     { id: 'd', header: 'Date', cell: ({ row }) => fmtDate(row.original.invoiceDate) },
-    { id: 'do', header: 'DO', cell: ({ row }) => row.original.doNo ?? '—' },
+    {
+      id: 'do',
+      header: 'DO / permit',
+      cell: ({ row }) => row.original.doNo ?? row.original.permitNo ?? '—',
+    },
     {
       id: 'c',
       header: 'Customer',

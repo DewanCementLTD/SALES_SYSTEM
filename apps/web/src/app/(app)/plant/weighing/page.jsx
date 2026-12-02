@@ -194,7 +194,8 @@ export default function WeighingPage() {
                     <span className="text-muted-foreground">{x.waitMin} min</span>
                   </div>
                   <div className="text-muted-foreground">
-                    GP {x.gpId} · DC {x.dcNo} · {x.status.toLowerCase().replace(/_/g, ' ')}
+                    GP {x.gpId} · {x.route === 'PMT' ? 'DM' : 'DC'} {x.dcNo} ·{' '}
+                    {x.status.toLowerCase().replace(/_/g, ' ')}
                   </div>
                 </button>
               </li>
@@ -247,7 +248,9 @@ export default function WeighingPage() {
               <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
                 {[
                   ['Customer', `${g.customerCode ?? ''} ${g.customerName ?? ''}`],
-                  ['DC', `${g.dcType} ${g.dcNo}`],
+                  g.route === 'PMT'
+                    ? ['Delivery memos', g.lines?.map((l) => l.dmNo).join(', ')]
+                    : ['DC', `${g.dcType} ${g.dcNo}`],
                   ['Planned', kgFmt(g.plannedKg)],
                   ['Tare', kgFmt(g.tareKg)],
                   ['Gross', kgFmt(g.grossKg)],
@@ -278,7 +281,7 @@ export default function WeighingPage() {
                 <table className="mt-3 w-full text-sm [&_td]:px-2 [&_th]:px-2">
                   <thead>
                     <tr className="border-b text-left text-muted-foreground">
-                      <th className="py-1">DO</th>
+                      <th className="py-1">{g.route === 'PMT' ? 'DM · permit area' : 'DO'}</th>
                       <th className="text-right">Planned (t)</th>
                       <th className="text-right">Net (t)</th>
                       <th>Invoice</th>
@@ -287,7 +290,11 @@ export default function WeighingPage() {
                   <tbody>
                     {g.lines.map((l) => (
                       <tr key={l.srNo} className="border-b">
-                        <td className="py-1 font-mono">{l.doNo}</td>
+                        <td className="py-1 font-mono">
+                          {g.route === 'PMT'
+                            ? `DM ${l.dmNo} · ${l.permitNo} ${l.areaName ?? l.areaDoc ?? ''}`
+                            : l.doNo}
+                        </td>
                         <td className="text-right tabular-nums">{fmtQty(l.plannedTon)}</td>
                         <td className="text-right tabular-nums">
                           {l.allocNetKg === null ? '—' : fmtQty(l.allocNetKg / 1000)}
@@ -333,13 +340,14 @@ export default function WeighingPage() {
                     onClick={() =>
                       printAndOpen({
                         path: '/plant/gate-passes/' + g.gpId + '/print',
-                        entity: 'FH_DELIVERY_CHALLAN',
+                        entity: g.route === 'PMT' ? 'FH_DELIVERY_MEMO' : 'FH_DELIVERY_CHALLAN',
                         entityKey: g.brnch + '|' + g.dcType + '|' + g.dcNo,
-                        label: 'DC',
+                        label: g.route === 'PMT' ? 'Delivery memo' : 'DC',
                       }).catch((e) => setError(e))
                     }
                   >
-                    <Printer className="size-4" /> Print DC
+                    <Printer className="size-4" />{' '}
+                    {g.route === 'PMT' ? 'Print delivery memo' : 'Print DC'}
                   </Button>
                 )}
                 {['GROSS_DONE', 'OVERRIDDEN'].includes(g.status) &&

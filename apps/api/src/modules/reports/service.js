@@ -12,6 +12,8 @@ import {
   R6_COLUMNS,
   R6_LINES,
   R7_COLUMNS,
+  R10_COLUMNS,
+  R11_COLUMNS,
   REPORTS,
   TAX_SUMMARY_COLUMNS,
   dec,
@@ -21,6 +23,9 @@ import {
 } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
 import { BRV_STATUS_SQL } from '../brv/repo.js';
+import { DO_STATUS_SQL } from '../do/service.js';
+import { AREA_DOC_NAME_SQL } from '../pricing/rate-sheets.js';
+import { lineAmountSql, lineQtySql } from '../permits/sql.js';
 import { mapRow } from '../ledger/service.js';
 import { SettingsReader } from '../settings/service.js';
 
@@ -682,6 +687,228 @@ async function advancesReceivables(tx, p, branches) {
   };
 }
 
+const isoOf = (d) =>
+  d ? new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Karachi' }) : null;
+
+/**
+ * R10 Outstanding D.O (spec R10): DOs issued on or before the date, not cancelled, with tons
+ * still to dispatch. Dispatched as on the date = dispatched today minus the new system's invoices
+ * dated after it (legacy dispatches carry no date). Value = open tons × DO rate.
+ */
+async function outstandingDos(tx, p, branches) {
+  const groups = [];
+  let gOpen = dec(0);
+  let gVal = dec(0);
+  let lines = 0;
+  for (const brnch of branches) {
+    const rows = await tx.many(
+      `SELECT * FROM (
+         SELECT d.CUSTOMER_CODE, c.CUSTOMER_NAME, d.DO_TYPE, TO_CHAR(d.DEL_ORDER_NO) AS DO_NO, d.ORDER_DATE,
+                NVL(d.PRODUCT_CODE, t.PRODUCT_CODE) AS PRODUCT_CODE, NVL(d.DO_QUANTITY, 0) AS QTY, d.DO_RATE,
+                NVL(d.DISPATCHED_TON, NVL(d.DISPATCHED, 0))
+                  - NVL((SELECT SUM(i.QTY_TON) FROM SALES_INVOICE i
+                          WHERE i.BRNCH = d.BRNCH AND i.DO_NO = d.DEL_ORDER_NO AND i.SRC_KIND = 'DC'
+                            AND i.STATUS <> 'CANCELLED' AND i.INVOICE_DATE >= TO_DATE(:d, 'YYYY-MM-DD') + 1), 0)
+                  AS DISP
+           FROM DELIVERY_ORDER d
+           LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = d.BRNCH AND c.CUSTOMER_CODE = d.CUSTOMER_CODE
+           LEFT JOIN DELIVERY_ORDER_TYPE t ON t.BRNCH = d.BRNCH AND t.DO_CODE = d.DO_TYPE
+          WHERE d.BRNCH = :b AND d.ORDER_DATE < TO_DATE(:d, 'YYYY-MM-DD') + 1
+            AND ${DO_STATUS_SQL} NOT IN ('CANCELLED', 'DRAFT')
+            ${p.customer ? 'AND d.CUSTOMER_CODE = :c' : ''})
+        WHERE QTY - DISP > 0
+        ORDER BY CUSTOMER_CODE, ORDER_DATE, DO_NO`,
+      { b: brnch, d: p.asOf, ...(p.customer ? { c: p.customer } : {}) },
+      { maxRows: REPORT_MAX_LINES + 1 },
+    );
+    lines += rows.length;
+    if (lines > REPORT_MAX_LINES)
+      throw Errors.rule('R10', `More than ${REPORT_MAX_LINES} lines: choose one customer`);
+    const byCust = new Map();
+    for (const r of rows) {
+      if (!byCust.has(r.CUSTOMER_CODE))
+        byCust.set(r.CUSTOMER_CODE, { name: r.CUSTOMER_NAME, items: [] });
+      byCust.get(r.CUSTOMER_CODE).items.push(r);
+    }
+    for (const [code, { name, items }] of byCust) {
+      let open = dec(0);
+      let val = dec(0);
+      const out = items.map((r) => {
+        const o = dec(r.QTY).minus(dec(r.DISP));
+        const v = r.DO_RATE === null ? dec(0) : o.times(dec(r.DO_RATE)).toDecimalPlaces(2);
+        open = open.plus(o);
+        val = val.plus(v);
+        return {
+          doNo: `${r.DO_TYPE} ${r.DO_NO}`,
+          date: isoOf(r.ORDER_DATE),
+          product: r.PRODUCT_CODE ?? null,
+          qtyTon: dec(r.QTY).toFixed(3),
+          dispatchedTon: dec(r.DISP).toFixed(3),
+          openTon: o.toFixed(3),
+          rate: r.DO_RATE === null ? null : dec(r.DO_RATE).toFixed(2),
+          value: v.toFixed(2),
+        };
+      });
+      gOpen = gOpen.plus(open);
+      gVal = gVal.plus(val);
+      groups.push({
+        title:
+          `${code} ${name ?? ''}`.trim() + (branches.length > 1 ? ` · ${branchName(brnch)}` : ''),
+        rows: out,
+        totals: { doNo: 'Customer total', openTon: open.toFixed(3), value: val.toFixed(2) },
+      });
+    }
+  }
+  return {
+    columns: R10_COLUMNS,
+    groups,
+    totals: groups.length
+      ? { doNo: 'Total', openTon: gOpen.toFixed(3), value: gVal.toFixed(2) }
+      : null,
+  };
+}
+
+/**
+ * R11 Permit Vs Dispatch (spec R11): permits dated in the range (not draft / cancelled) → each
+ * area line (booking: city, qty after adjustments, rate, amount) → its delivery memos (date, bilty,
+ * DM #, tons, city, rate). A memo counts once it is invoiced (new system: tons = invoice qty) or,
+ * for legacy memos, unless cancelled. Totals per permit, customer and overall.
+ */
+async function permitVsDispatch(tx, p, branches) {
+  const groups = [];
+  const g = { qty: dec(0), amount: dec(0), disp: dec(0) };
+  let lines = 0;
+  for (const brnch of branches) {
+    const areas = await tx.many(
+      `SELECT m.CUSTOMER_CODE, c.CUSTOMER_NAME, TO_CHAR(m.PERMIT_NO) AS PERMIT_NO, m.PERMIT_DATE,
+              m.PRODUCT_CODE, d.LNKNO, d.AREA_DOC, ${AREA_DOC_NAME_SQL} AS AREA_NAME,
+              ${lineQtySql()} AS QTY, d.CRATE, ${lineAmountSql()} AS AMOUNT
+         FROM PERMIT_MST_CITY m
+         JOIN PERMIT_DTL_CITY d ON d.BRNCH = m.BRNCH AND d.PERMIT_NO = m.PERMIT_NO
+         LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = m.BRNCH AND c.CUSTOMER_CODE = m.CUSTOMER_CODE
+        WHERE m.BRNCH = :b AND m.PERMIT_DATE >= TO_DATE(:f, 'YYYY-MM-DD')
+          AND m.PERMIT_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+          AND NVL(m.DOC_STATUS, 'ISSUED') NOT IN ('DRAFT', 'PENDING_CFO', 'CANCELLED')
+          AND NVL(d.AREA_STATUS, 'OPEN') <> 'CANCELLED'
+          ${p.customer ? 'AND m.CUSTOMER_CODE = :c' : ''}
+        ORDER BY m.CUSTOMER_CODE, m.PERMIT_DATE, m.PERMIT_NO, d.LNKNO`,
+      { b: brnch, f: p.from, t: p.to, ...(p.customer ? { c: p.customer } : {}) },
+      { maxRows: REPORT_MAX_LINES + 1 },
+    );
+    const memos = await tx.many(
+      `SELECT dm.LNKNO, dm.DM_NO, dm.DM_DATE, dm.BILTY, dm.AREA_CODE,
+              ${AREA_DOC_NAME_SQL.replaceAll('d.AREA_DOC', 'dm.AREA_CODE').replaceAll('d.', 'dm.')} AS AREA_NAME,
+              NVL(i.QTY_TON, dm.QUANTITY) AS QTY, NVL(i.RATE_INCL, NVL(dm.RATE_PERMIT, dm.RETAIL_PRICE)) AS RATE
+         FROM FH_DELIVERY_MEMO dm
+         LEFT JOIN SALES_INVOICE i ON i.INVOICE_ID = dm.INVOICE_ID
+        WHERE dm.BRNCH = :b AND NVL(dm.CANCEL_CODE, 'N') <> 'Y'
+          AND (dm.GP_ID IS NULL OR (dm.INVOICE_ID IS NOT NULL AND i.STATUS <> 'CANCELLED'))
+          AND (dm.BRNCH, dm.LNKNO) IN (
+            SELECT d.BRNCH, d.LNKNO FROM PERMIT_MST_CITY m
+              JOIN PERMIT_DTL_CITY d ON d.BRNCH = m.BRNCH AND d.PERMIT_NO = m.PERMIT_NO
+             WHERE m.BRNCH = :b AND m.PERMIT_DATE >= TO_DATE(:f, 'YYYY-MM-DD')
+               AND m.PERMIT_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+               ${p.customer ? 'AND m.CUSTOMER_CODE = :c' : ''})
+        ORDER BY dm.DM_DATE, dm.DM_NO`,
+      { b: brnch, f: p.from, t: p.to, ...(p.customer ? { c: p.customer } : {}) },
+      { maxRows: REPORT_MAX_LINES + 1 },
+    );
+    lines += areas.length + memos.length;
+    if (lines > REPORT_MAX_LINES)
+      throw Errors.rule('R11', `More than ${REPORT_MAX_LINES} lines: choose a shorter range`);
+    const byLnk = new Map();
+    for (const dm of memos) {
+      const k = Number(dm.LNKNO);
+      if (!byLnk.has(k)) byLnk.set(k, []);
+      byLnk.get(k).push(dm);
+    }
+    const byCust = new Map();
+    for (const a of areas) {
+      if (!byCust.has(a.CUSTOMER_CODE))
+        byCust.set(a.CUSTOMER_CODE, { name: a.CUSTOMER_NAME, items: [] });
+      byCust.get(a.CUSTOMER_CODE).items.push(a);
+    }
+    for (const [code, { name, items }] of byCust) {
+      const c = { qty: dec(0), amount: dec(0), disp: dec(0) };
+      const rows = [];
+      let pm = null;
+      const closePermit = () => {
+        if (!pm) return;
+        rows.push({
+          permit: `Permit ${pm.no} total`,
+          qty: pm.qty.toFixed(3),
+          amount: pm.amount.toFixed(2),
+          dispatched: pm.disp.toFixed(3),
+          balance: pm.qty.minus(pm.disp).toFixed(3),
+        });
+      };
+      for (const a of items) {
+        if (!pm || pm.no !== a.PERMIT_NO) {
+          closePermit();
+          pm = { no: a.PERMIT_NO, qty: dec(0), amount: dec(0), disp: dec(0) };
+        }
+        const qty = dec(a.QTY ?? 0);
+        const amount = dec(a.AMOUNT ?? 0);
+        const dms = byLnk.get(Number(a.LNKNO)) ?? [];
+        const disp = dms.reduce((s, x) => s.plus(dec(x.QTY ?? 0)), dec(0));
+        rows.push({
+          permit: a.PERMIT_NO,
+          date: isoOf(a.PERMIT_DATE),
+          product: a.PRODUCT_CODE ?? null,
+          city: `${a.AREA_DOC ?? ''} ${a.AREA_NAME ?? ''}`.trim() || null,
+          qty: qty.toFixed(3),
+          rate: a.CRATE === null ? null : dec(a.CRATE).toFixed(2),
+          amount: amount.toFixed(2),
+          dispatched: disp.toFixed(3),
+          balance: qty.minus(disp).toFixed(3),
+        });
+        for (const x of dms)
+          rows.push({
+            permit: `  DM ${x.DM_NO}`,
+            date: isoOf(x.DM_DATE),
+            city: `${x.AREA_CODE ?? ''} ${x.AREA_NAME ?? ''}`.trim() || null,
+            bilty: x.BILTY === null ? null : String(x.BILTY),
+            rate: x.RATE === null ? null : dec(x.RATE).toFixed(2),
+            dispatched: dec(x.QTY ?? 0).toFixed(3),
+          });
+        pm.qty = pm.qty.plus(qty);
+        pm.amount = pm.amount.plus(amount);
+        pm.disp = pm.disp.plus(disp);
+        c.qty = c.qty.plus(qty);
+        c.amount = c.amount.plus(amount);
+        c.disp = c.disp.plus(disp);
+      }
+      closePermit();
+      for (const k of Object.keys(g)) g[k] = g[k].plus(c[k]);
+      groups.push({
+        title:
+          `${code} ${name ?? ''}`.trim() + (branches.length > 1 ? ` · ${branchName(brnch)}` : ''),
+        rows,
+        totals: {
+          permit: 'Customer total',
+          qty: c.qty.toFixed(3),
+          amount: c.amount.toFixed(2),
+          dispatched: c.disp.toFixed(3),
+          balance: c.qty.minus(c.disp).toFixed(3),
+        },
+      });
+    }
+  }
+  return {
+    columns: R11_COLUMNS,
+    groups,
+    totals: groups.length
+      ? {
+          permit: 'Total',
+          qty: g.qty.toFixed(3),
+          amount: g.amount.toFixed(2),
+          dispatched: g.disp.toFixed(3),
+          balance: g.qty.minus(g.disp).toFixed(3),
+        }
+      : null,
+  };
+}
+
 const BUILDERS = {
   r1: (tx, p, br) => ledgerReport(tx, 'DO', p, br),
   r5: (tx, p, br) => creditNotes(tx, p, br),
@@ -692,6 +919,8 @@ const BUILDERS = {
   r2: (tx, p, br) => taxSummary(tx, 'r2', p, br),
   r3: (tx, p, br) => taxSummary(tx, 'r3', p, br),
   r9: (tx, p, br) => customerSales(tx, p, br),
+  r10: (tx, p, br) => outstandingDos(tx, p, br),
+  r11: (tx, p, br) => permitVsDispatch(tx, p, br),
   r13: (tx, p, br) => ledgerReport(tx, 'DC', p, br),
 };
 

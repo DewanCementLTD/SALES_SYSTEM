@@ -6,6 +6,8 @@
 // DC columns, outbox FBR_SUBMIT. All inputs are read and checked before the first write, so a
 // missing master (rate, product period, WHT rate) leaves the gate pass at GROSS_DONE with the
 // problem shown, and finalisation can be retried.
+// Permit route (delivery memos, dm.js): one invoice per memo at the permit area rate; the permit
+// area's dispatched tons go up instead of the DO's.
 //
 // Defaults to confirm (gate report): invoice rate per ton = the DO rate (DO_RATE, the rate the
 // DO ledger was debited with); WHT rate = TAX_RATE general section '-' for the customer's filer
@@ -20,14 +22,13 @@ import { enqueue } from '../outbox/service.js';
 import { effectivePeriod } from '../pricing/service.js';
 import { SettingsReader } from '../settings/service.js';
 import { effectiveRate } from '../tax/service.js';
+import { addDispatched, invoiceSources } from './dm.js';
 import { getGatePass } from './gate.js';
 
 const FINALISABLE = ['GROSS_DONE', 'OVERRIDDEN'];
 
 /** Everything an invoice needs, checked; throws a 422 naming what is missing. */
 async function prepare(tx, gp, today) {
-  if (gp.route !== 'DO')
-    throw Errors.invalidState('Invoices for permits come with the delivery-memo mapping');
   const basis = (await new SettingsReader(tx).get(gp.brnch, 'INVOICE_QTY_BASIS')) ?? 'NET_WEIGHT';
   const c = await tx.one(
     `SELECT CUSTOMER_NAME, CUSTOMER_ADDRESS1, CUSTOMER_ADDRESS2, NTN, SALES_TAX_NO, CNIC, SALES_TAX_TYPE,
@@ -49,35 +50,79 @@ async function prepare(tx, gp, today) {
     );
   const periods = new Map();
   const lines = [];
-  for (const l of gp.lines) {
-    const d = await getDo(tx, gp.brnch, l.doType, l.doNo, { forUpdate: true });
-    if (d.rate === null)
-      throw Errors.rule('BR-INV-01', `DO ${d.doNo} has no rate: it cannot be invoiced`);
-    if (!periods.has(d.productCode))
-      periods.set(d.productCode, await effectivePeriod(tx, gp.brnch, d.productCode, today));
-    const per = periods.get(d.productCode);
+  /** @type {{ line: any, d: any, src: any, productCode: string, rate: any, label: string }[]} */
+  const sources = [];
+  if (gp.route === 'PMT') {
+    for (const src of await invoiceSources(tx, gp))
+      sources.push({
+        line: src.line,
+        d: null,
+        src,
+        productCode: src.productCode,
+        rate: src.rate,
+        label: `DM ${src.line.dmNo}`,
+      });
+  } else {
+    for (const l of gp.lines) {
+      const d = await getDo(tx, gp.brnch, l.doType, l.doNo, { forUpdate: true });
+      if (d.rate === null)
+        throw Errors.rule('BR-INV-01', `DO ${d.doNo} has no rate: it cannot be invoiced`);
+      sources.push({
+        line: l,
+        d,
+        src: null,
+        productCode: d.productCode,
+        rate: d.rate,
+        label: `DO ${d.doNo}`,
+      });
+    }
+  }
+  for (const { line: l, d, src, productCode, rate, label } of sources) {
+    if (!periods.has(productCode))
+      periods.set(productCode, await effectivePeriod(tx, gp.brnch, productCode, today));
+    const per = periods.get(productCode);
     if (!per?.mrp || per.salesTaxPer === null)
       throw Errors.rule(
         'BR-TAX-10',
-        `No product period with MRP and sales tax % for ${d.productCode} on ${today}`,
+        `No product period with MRP and sales tax % for ${productCode} on ${today}`,
       );
     const qtyTon = invoiceQtyTon({
       basis,
       allocNetKg: l.allocNetKg ?? 0,
       plannedTon: l.plannedTon,
     });
-    if (dec(qtyTon).lte(0)) throw Errors.rule('BR-INV-01', `DO ${d.doNo}: nothing to invoice`);
+    if (dec(qtyTon).lte(0)) throw Errors.rule('BR-INV-01', `${label}: nothing to invoice`);
     const tax = invoiceTax({
       qtyTon,
       mrpPerTon: per.mrp,
       stPct: per.salesTaxPer,
       fedPerTon: per.fedPerTon,
-      ratePerTon: d.rate,
+      ratePerTon: rate,
       whtPct: wht.ratePct,
     });
-    lines.push({ line: l, d, tax, basis, fedPerTon: per.fedPerTon });
+    lines.push({ line: l, d, src, productCode, tax, basis, fedPerTon: per.fedPerTon });
   }
   return { customer: c, filer, wht, lines };
+}
+
+/** BR-DO-04: dispatched quantity; DISPATCHED when nothing is left. */
+async function dispatchDo(tx, actor, gp, d, qtyTon) {
+  const dispatched = dec(d.dispatchedTon).plus(dec(qtyTon));
+  await tx.exec(
+    `UPDATE DELIVERY_ORDER SET DISPATCHED_TON = :dt, DISPATCHED = :dr, DOC_STATUS = :st,
+       ROW_VER = ROW_VER + 1, UPDATED_BY = :u, UPDATED_ON = :now
+      WHERE BRNCH = :b AND DO_TYPE = :t AND DEL_ORDER_NO = :n`,
+    {
+      dt: dispatched.toFixed(3),
+      dr: dispatched.toDecimalPlaces(2).toNumber(),
+      st: dispatched.gte(dec(d.qtyTon)) ? 'DISPATCHED' : 'PARTLY_DISPATCHED',
+      u: actor.usrid,
+      now: actor.now,
+      b: gp.brnch,
+      t: d.doType,
+      n: d.doNo,
+    },
+  );
 }
 
 /**
@@ -104,17 +149,18 @@ export async function finalise(tx, actor, gpId) {
   const year = fiscalYearOf(actor.now);
   const day = new Date(`${today}T00:00:00+05:00`);
   const invoices = [];
-  for (const { line, d, tax, basis, fedPerTon } of p.lines) {
+  const dm = gp.route === 'PMT';
+  for (const { line, d, src, productCode, tax, basis, fedPerTon } of p.lines) {
     const invoiceId = await tx.nextId('SEQ_SALES_INVOICE');
     const invoiceNo = Number(await nextNumber(tx, { brnch: gp.brnch, year, docType: 'INV' }));
     await tx.exec(
       `INSERT INTO SALES_INVOICE (INVOICE_ID, BRNCH, COMPC, INVOICE_YEAR, INVOICE_NO, INVOICE_DATE, STATUS,
-         GP_ID, SRC_KIND, DC_TYPE, DC_NO, DO_NO, OC_NO, CUSTOMER_CODE, PRODUCT_CODE, PRICE_CODE, QTY_BASIS,
+         GP_ID, SRC_KIND, DC_TYPE, DC_NO, DM_NO, PERMIT_NO, PERMIT_LNKNO, DO_NO, OC_NO, CUSTOMER_CODE, PRODUCT_CODE, PRICE_CODE, QTY_BASIS,
          QTY_TON, BAGS, RATE_INCL, RETAIL_VALUE_EXCL, FED_PER_TON, FED_AMT, RETAIL_VALUE, ST_PCT, ST_AMT,
          FURTHER_TAX_PCT, FURTHER_TAX_AMT, MARKET_VALUE, SALE_PROCEEDS, VALUE_EXCL, RATE_EXCL, WHT_PCT,
          WHT_AMT, TOTAL_COLLECTABLE, BUYER_NAME, BUYER_ADDRESS, BUYER_NTN, BUYER_STRN, BUYER_CNIC,
          BUYER_ST_TYPE, BUYER_FILER, DEST_AREA, VEHICLE_NO, CREATED_BY, CREATED_ON, ROW_VER)
-       VALUES (:id, :b, 1, :y, :no, :d, 'FINAL', :gp, 'DC', :dct, :dc, :do, :oc, :c, :p, :pc, :basis,
+       VALUES (:id, :b, 1, :y, :no, :d, 'FINAL', :gp, :src, :dct, :dc, :dm, :pmt, :lnk, :do, :oc, :c, :p, :pc, :basis,
          :q, :bags, :rate, :rexcl, :fedt, :fed, :rv, :stp, :st, 0, 0, :mv, :sp, :vx, :rx, :whp, :wh, :tot,
          :bn, :ba, :ntn, :strn, :cnic, :stt, :fil, :da, :veh, :u, :now, 1)`,
       {
@@ -125,12 +171,16 @@ export async function finalise(tx, actor, gpId) {
         d: day,
         gp: gp.gpId,
         dct: gp.dcType,
+        src: dm ? 'DM' : 'DC',
         dc: gp.dcNo,
-        do: d.doNo,
-        oc: d.ocNo,
+        dm: dm ? line.dmNo : null,
+        pmt: dm ? src.permit.permitNo : null,
+        lnk: dm ? line.lnkno : null,
+        do: d?.doNo ?? null,
+        oc: d?.ocNo ?? null,
         c: gp.customerCode,
-        p: d.productCode,
-        pc: d.priceCode,
+        p: productCode,
+        pc: d?.priceCode ?? null,
         basis,
         q: tax.qtyTon,
         bags: line.plannedBags,
@@ -165,28 +215,37 @@ export async function finalise(tx, actor, gpId) {
         now: actor.now,
       },
     );
-    await tx.exec(
-      `UPDATE FH_DEL_CHALLAN_DETAIL SET INVOICE_ID = :inv, LINE_STATUS = 'INVOICED', VALUE = :v
-        WHERE BRNCH = :b AND DC_TYPE = :t AND DC_NO = :n AND DCD_SNO = :sr`,
-      { inv: invoiceId, v: tax.saleProceeds, b: gp.brnch, t: gp.dcType, n: gp.dcNo, sr: line.srNo },
-    );
-    // BR-DO-04: dispatched quantity; DISPATCHED when nothing is left
-    const dispatched = dec(d.dispatchedTon).plus(dec(tax.qtyTon));
-    await tx.exec(
-      `UPDATE DELIVERY_ORDER SET DISPATCHED_TON = :dt, DISPATCHED = :dr, DOC_STATUS = :st,
-         ROW_VER = ROW_VER + 1, UPDATED_BY = :u, UPDATED_ON = :now
-        WHERE BRNCH = :b AND DO_TYPE = :t AND DEL_ORDER_NO = :n`,
-      {
-        dt: dispatched.toFixed(3),
-        dr: dispatched.toDecimalPlaces(2).toNumber(),
-        st: dispatched.gte(dec(d.qtyTon)) ? 'DISPATCHED' : 'PARTLY_DISPATCHED',
-        u: actor.usrid,
-        now: actor.now,
-        b: gp.brnch,
-        t: d.doType,
-        n: d.doNo,
-      },
-    );
+    if (dm) {
+      // the memo gets its invoice (legacy columns) and the permit area its dispatched tons
+      await tx.exec(
+        `UPDATE FH_DELIVERY_MEMO SET INVOICE_ID = :inv, INVOICE_NO = :no, INVOICE_DATE = :d,
+           SALES_TAX = :st, TOT_NET = :v WHERE BRNCH = :b AND DM_NO = :n`,
+        {
+          inv: invoiceId,
+          no: invoiceNo,
+          d: day,
+          st: tax.salesTax,
+          v: tax.saleProceeds,
+          b: gp.brnch,
+          n: line.dmNo,
+        },
+      );
+      await addDispatched(tx, actor, gp.brnch, src.permit.permitNo, line.lnkno, tax.qtyTon);
+    } else {
+      await tx.exec(
+        `UPDATE FH_DEL_CHALLAN_DETAIL SET INVOICE_ID = :inv, LINE_STATUS = 'INVOICED', VALUE = :v
+          WHERE BRNCH = :b AND DC_TYPE = :t AND DC_NO = :n AND DCD_SNO = :sr`,
+        {
+          inv: invoiceId,
+          v: tax.saleProceeds,
+          b: gp.brnch,
+          t: gp.dcType,
+          n: gp.dcNo,
+          sr: line.srNo,
+        },
+      );
+      await dispatchDo(tx, actor, gp, d, tax.qtyTon);
+    }
     // BR-LED: DC ledger Dr proceeds + Dr WHT; DO ledger memo of the dispatched quantity
     const base = {
       brnch: gp.brnch,
@@ -204,6 +263,8 @@ export async function finalise(tx, actor, gpId) {
         entryKind: 'SALE',
         narration: narration.invoice({
           dcNo: gp.dcNo,
+          dmNo: dm ? line.dmNo : null,
+          permitNo: dm ? src.permit.permitNo : null,
           invoiceNo,
           qtyTon: tax.qtyTon,
           rate: tax.ratePerTon,
@@ -227,6 +288,8 @@ export async function finalise(tx, actor, gpId) {
         entryKind: 'MEMO',
         narration: narration.invoice({
           dcNo: gp.dcNo,
+          dmNo: dm ? line.dmNo : null,
+          permitNo: dm ? src.permit.permitNo : null,
           invoiceNo,
           qtyTon: tax.qtyTon,
           rate: tax.ratePerTon,
@@ -244,22 +307,30 @@ export async function finalise(tx, actor, gpId) {
       payload: { invoiceId },
       now: actor.now,
     });
-    invoices.push({ invoiceId, invoiceNo: String(invoiceNo), doNo: d.doNo, ...tax });
+    invoices.push({
+      invoiceId,
+      invoiceNo: String(invoiceNo),
+      doNo: d?.doNo ?? null,
+      dmNo: dm ? line.dmNo : null,
+      permitNo: dm ? src.permit.permitNo : null,
+      ...tax,
+    });
   }
-  await tx.exec(
-    `UPDATE FH_DELIVERY_CHALLAN SET INVOICE_NO = :inv, INVOICE_DATE = :d, DOC_STATUS = 'INVOICED',
+  if (!dm)
+    await tx.exec(
+      `UPDATE FH_DELIVERY_CHALLAN SET INVOICE_NO = :inv, INVOICE_DATE = :d, DOC_STATUS = 'INVOICED',
        UPDATED_BY = :u, UPDATED_ON = :now
       WHERE BRNCH = :b AND DC_TYPE = :t AND DC_NO = :n`,
-    {
-      inv: Number(invoices[0].invoiceNo),
-      d: day,
-      u: actor.usrid,
-      now: actor.now,
-      b: gp.brnch,
-      t: gp.dcType,
-      n: gp.dcNo,
-    },
-  );
+      {
+        inv: Number(invoices[0].invoiceNo),
+        d: day,
+        u: actor.usrid,
+        now: actor.now,
+        b: gp.brnch,
+        t: gp.dcType,
+        n: gp.dcNo,
+      },
+    );
   const n = await tx.exec(
     `UPDATE GATE_PASS SET STATUS = 'INVOICED', ROW_VER = ROW_VER + 1, UPDATED_BY = :u, UPDATED_ON = :now
       WHERE GP_ID = :id AND ROW_VER = :rv`,
@@ -275,6 +346,7 @@ export async function finalise(tx, actor, gpId) {
       invoices: invoices.map((i) => ({
         invoiceNo: i.invoiceNo,
         doNo: i.doNo,
+        dmNo: i.dmNo,
         qtyTon: i.qtyTon,
         saleProceeds: i.saleProceeds,
       })),
@@ -302,7 +374,7 @@ export async function tryFinalise(tx, actor, gpId) {
 /** Invoices of a gate pass. */
 export async function invoicesOf(tx, gpId) {
   const rows = await tx.many(
-    `SELECT INVOICE_ID, INVOICE_NO, INVOICE_DATE, STATUS, DO_NO, QTY_TON, RATE_INCL, SALE_PROCEEDS, ST_AMT, VALUE_EXCL,
+    `SELECT INVOICE_ID, INVOICE_NO, INVOICE_DATE, STATUS, DO_NO, DM_NO, TO_CHAR(PERMIT_NO) AS PERMIT_NO_S, QTY_TON, RATE_INCL, SALE_PROCEEDS, ST_AMT, VALUE_EXCL,
             FED_AMT, WHT_AMT, TOTAL_COLLECTABLE, FBR_INVOICE_NO
        FROM SALES_INVOICE WHERE GP_ID = :g ORDER BY INVOICE_NO`,
     { g: gpId },
@@ -313,6 +385,8 @@ export async function invoicesOf(tx, gpId) {
     invoiceDate: businessDate(r.INVOICE_DATE),
     status: r.STATUS,
     doNo: r.DO_NO === null ? null : String(r.DO_NO),
+    dmNo: r.DM_NO === null ? null : String(r.DM_NO),
+    permitNo: r.PERMIT_NO_S ?? null,
     qtyTon: dec(r.QTY_TON).toFixed(3),
     ratePerTon: dec(r.RATE_INCL).toFixed(2),
     saleProceeds: dec(r.SALE_PROCEEDS).toFixed(2),

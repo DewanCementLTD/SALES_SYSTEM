@@ -107,7 +107,7 @@ export default function ExitPage() {
                 >
                   <div className="font-medium">{x.vehicleNo}</div>
                   <div className="text-muted-foreground">
-                    GP {x.gpId} · DC {x.dcNo} · {x.waitMin} min
+                    GP {x.gpId} · {x.route === 'PMT' ? 'DM' : 'DC'} {x.dcNo} · {x.waitMin} min
                   </div>
                 </button>
               </li>
@@ -125,7 +125,8 @@ export default function ExitPage() {
           {g && (
             <Section title={`Gate pass ${g.gpId} · ${g.vehicleNo}`}>
               <p className="text-sm text-muted-foreground">
-                {g.customerCode} {g.customerName ?? ''} · DC {g.dcType} {g.dcNo} · net{' '}
+                {g.customerCode} {g.customerName ?? ''} ·{' '}
+                {g.route === 'PMT' ? 'DM' : `DC ${g.dcType}`} {g.dcNo} · net{' '}
                 {fmtQty((g.netKg ?? 0) / 1000)} t
               </p>
               <div
@@ -152,7 +153,7 @@ export default function ExitPage() {
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="py-1">Invoice</th>
-                    <th>DO</th>
+                    <th>DO / DM</th>
                     <th className="text-right">Qty (t)</th>
                     <th className="text-right">Proceeds</th>
                     <th>FBR</th>
@@ -162,7 +163,9 @@ export default function ExitPage() {
                   {view.invoices.map((i) => (
                     <tr key={i.invoiceId} className="border-b">
                       <td className="py-1 font-mono">{i.invoiceNo}</td>
-                      <td className="font-mono">{i.doNo}</td>
+                      <td className="font-mono">
+                        {i.dmNo ? `DM ${i.dmNo} · ${i.permitNo}` : i.doNo}
+                      </td>
                       <td className="text-right tabular-nums">{fmtQty(i.qtyTon)}</td>
                       <td className="text-right tabular-nums">{fmtPKR(i.saleProceeds)}</td>
                       <td>

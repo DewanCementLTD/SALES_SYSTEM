@@ -271,6 +271,31 @@ describe('DC + gate pass print (BR-EXIT-01)', () => {
     );
     expect(out.html).toContain('class="watermark"><span>CANCELLED');
   });
+  it('BR-DC-01: permit route prints a Delivery Memo with the DM, permit and area per line', async () => {
+    const out = await renderTemplate(
+      'delivery-challan',
+      {
+        ...data,
+        kind: 'DM',
+        gatePass: { ...data.gatePass, dcType: 'PMT', dcNo: '5' },
+        lines: [
+          {
+            ...data.lines[0],
+            doNo: null,
+            dmNo: '5',
+            permitNo: '2027640.2',
+            areaDoc: '2190',
+            areaName: 'Rawalpindi',
+          },
+        ],
+      },
+      { runAt, qrSecret },
+    );
+    expect(out.title).toBe('Delivery Memo');
+    expect(out.html).toContain('2027640.2 · 2190 Rawalpindi');
+    expect(out.html).toContain('DM #');
+    expect(out.html).not.toContain('DO #');
+  });
 });
 
 describe('sales tax invoice print (BR-TAX-08, BR-QR-04)', () => {

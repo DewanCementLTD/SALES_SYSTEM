@@ -1,8 +1,9 @@
 'use client';
 
-// Plant › Gate-in (PRD 4.9, TASKS P3-04): scan the DO QR (USB scanner types into the field and
-// presses Enter) or look the DO up by number (gate.manual_lookup + reason), plan bags/tons per DO,
-// vehicle + driver + transporter + bilty, then issue the gate pass and DC (BR-GATE-01…06).
+// Plant › Gate-in (PRD 4.9, TASKS P3-04): scan the DO or permit QR (USB scanner types into the
+// field and presses Enter) or look it up by number (gate.manual_lookup + reason), plan bags/tons per
+// DO or permit area, vehicle + driver + transporter + bilty, then issue the gate pass and the DC
+// (DO route) or delivery memos (permit route, one per area) (BR-GATE-01…06).
 import { useQuery } from '@tanstack/react-query';
 import { DoorOpen, Loader2, QrCode, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
@@ -51,24 +52,58 @@ export default function GateInPage() {
   const [error, setError] = useState(null);
   const [lookupOpen, setLookupOpen] = useState(false);
   const [lookupNo, setLookupNo] = useState('');
+  const [lookupType, setLookupType] = useState('DO');
   const [done, setDone] = useState(null);
   const lookups = useQuery({
     queryKey: ['lookups', 'transporters', s.branch],
     queryFn: () => api('/lookups?types=transporters'),
   });
 
+  const route = docs[0]?.docType ?? null;
   const addCard = (card) => {
-    if (card.docType !== 'DO') {
-      setError({ message: 'Gate-in for permits is not available yet (delivery memo mapping).' });
+    // BR-GATE-03: DOs and permits never share a truck
+    if (route && card.docType !== route) {
+      setError({ message: 'A truck carries either DOs or permit areas, not both (BR-GATE-03).' });
+      return;
+    }
+    if (card.docType === 'PMT') {
+      const open = (card.areas ?? []).filter((a) => Number(a.remainingTon) > 0);
+      const fresh = open.filter(
+        (a) => !docs.some((d) => d.permitNo === card.permitNo && d.lnkno === a.lnkno),
+      );
+      if (!open.length) {
+        setError({ message: `Permit ${card.permitNo} has nothing left to dispatch` });
+        return;
+      }
+      if (!fresh.length) {
+        toast.info(`Permit ${card.permitNo} is already on this truck`);
+        return;
+      }
+      setDocs((x) => [
+        ...x,
+        ...fresh.map((a) => ({
+          ...card,
+          key: `${card.permitNo}|${a.lnkno}`,
+          lnkno: a.lnkno,
+          destName: `${a.areaDoc ?? ''} ${a.areaName ?? ''}`.trim(),
+          remainingTon: a.remainingTon,
+          plannedBags: '',
+          plannedTon: '',
+        })),
+      ]);
+      toast.success(
+        `Permit ${card.permitNo} added: ${fresh.length} area${fresh.length > 1 ? 's' : ''}. Plan only the areas on this truck.`,
+      );
       return;
     }
     if (docs.some((d) => d.docNo === card.docNo)) {
       toast.info(`DO ${card.doNo} is already on this truck`);
       return;
     }
-    setDocs((x) => [...x, { ...card, plannedBags: '', plannedTon: '' }]);
+    setDocs((x) => [...x, { ...card, key: card.docNo, plannedBags: '', plannedTon: '' }]);
     toast.success(`DO ${card.doNo} added: ${fmtQty(card.remainingTon)} t left`);
   };
+  const docLabel = (d) => (d.docType === 'PMT' ? `Permit ${d.permitNo}` : `DO ${d.doNo}`);
   const scan = (e) => {
     e.preventDefault();
     checkQr(scanText);
@@ -88,8 +123,11 @@ export default function GateInPage() {
         const cache = await cachedDocs(s.branch);
         const r = offlineQrCheck(text, cache?.entries ?? [], s.branch);
         if (r.ok) {
-          const [doType, doNo] = r.entry.docNo.split('-');
-          addCard({ ...r.entry, doType, doNo });
+          if (r.entry.docType === 'PMT') addCard({ ...r.entry, permitNo: r.entry.docNo });
+          else {
+            const [doType, doNo] = r.entry.docNo.split('-');
+            addCard({ ...r.entry, doType, doNo });
+          }
           setScanText('');
           toast.info('Offline: checked against the cached documents');
         } else setError({ message: `${QR_REASONS[r.reason]} (offline check)` });
@@ -106,9 +144,10 @@ export default function GateInPage() {
   const lookup = async (reason) => {
     const r = await api('/plant/lookup', {
       method: 'POST',
-      body: { docType: 'DO', docNo: lookupNo.trim(), reason },
+      body: { docType: lookupType, docNo: lookupNo.trim(), reason },
     });
-    if (!r.items.length) throw new Error(`No DO ${lookupNo} in this plant`);
+    if (!r.items.length)
+      throw new Error(`No ${lookupType === 'DO' ? 'DO' : 'permit'} ${lookupNo} in this plant`);
     for (const c of r.items) addCard(c);
     setLookupNo('');
   };
@@ -117,19 +156,36 @@ export default function GateInPage() {
     setBusy('in');
     setError(null);
     const clientId = crypto.randomUUID();
+    // a permit area left empty is not on this truck
+    const onTruck = docs.filter((d) =>
+      route !== 'PMT'
+        ? true
+        : packingType === 'BAG'
+          ? Number(d.plannedBags) > 0
+          : Number(d.plannedTon) > 0,
+    );
+    const qty = (d) =>
+      packingType === 'BAG'
+        ? { plannedBags: Number(d.plannedBags) }
+        : { plannedTon: String(d.plannedTon).trim() };
     const body = {
-      route: 'DO',
+      route: route ?? 'DO',
       packingType,
       vehicleNo,
       driver,
       transpCode,
       ...(biltyNo.trim() ? { biltyNo: biltyNo.trim() } : {}),
-      docs: docs.map((d) =>
-        packingType === 'BAG'
-          ? { doType: d.doType, doNo: d.doNo, plannedBags: Number(d.plannedBags) }
-          : { doType: d.doType, doNo: d.doNo, plannedTon: String(d.plannedTon).trim() },
+      docs: onTruck.map((d) =>
+        route === 'PMT'
+          ? { permitNo: d.permitNo, lnkno: d.lnkno, ...qty(d) }
+          : { doType: d.doType, doNo: d.doNo, ...qty(d) },
       ),
     };
+    if (!body.docs.length) {
+      setBusy(null);
+      setError({ message: 'Enter the quantity of at least one permit area' });
+      return;
+    }
     const reset = () => {
       setDocs([]);
       setVehicleNo('');
@@ -144,7 +200,11 @@ export default function GateInPage() {
       });
       setDone(gp);
       reset();
-      toast.success(`Gate pass ${gp.gpId} · DC ${gp.dcNo} issued`);
+      toast.success(
+        gp.route === 'PMT'
+          ? `Gate pass ${gp.gpId} · delivery memo ${gp.lines.map((l) => l.dmNo).join(', ')} issued`
+          : `Gate pass ${gp.gpId} · DC ${gp.dcNo} issued`,
+      );
     } catch (err) {
       if (isOffline(err)) {
         // BR-OFF-03: saved here; the DC number comes when the event syncs
@@ -168,7 +228,7 @@ export default function GateInPage() {
       <PageHeader
         icon={DoorOpen}
         title="Gate-in"
-        subtitle="Scan the DO, plan the load, record the truck and driver. The gate pass and DC are issued here."
+        subtitle="Scan the DO or permit, plan the load, record the truck and driver. The gate pass and DC (or delivery memo) are issued here."
         crumbs={[{ label: 'Plant' }, { label: 'Gate-in' }]}
       />
       <OfflineBanner />
@@ -177,7 +237,7 @@ export default function GateInPage() {
           <Section title="1. Documents">
             <form onSubmit={scan} className="flex flex-wrap items-end gap-2">
               <div className="min-w-64 flex-1 space-y-1.5">
-                <Label htmlFor="gi-scan">Scan the DO QR (or paste it)</Label>
+                <Label htmlFor="gi-scan">Scan the DO or permit QR (or paste it)</Label>
                 <Input
                   id="gi-scan"
                   value={scanText}
@@ -196,12 +256,26 @@ export default function GateInPage() {
               <CameraScan
                 onResult={checkQr}
                 disabled={busy === 'scan'}
-                label="Scan the DO QR with the camera"
+                label="Scan the DO or permit QR with the camera"
               />
               {s.can('gate.manual_lookup') && (
                 <div className="flex items-end gap-2">
                   <div className="space-y-1.5">
-                    <Label htmlFor="gi-no">DO number</Label>
+                    <Label htmlFor="gi-type">Document</Label>
+                    <Select value={lookupType} onValueChange={setLookupType}>
+                      <SelectTrigger id="gi-type" className="w-28">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="DO">DO</SelectItem>
+                        <SelectItem value="PMT">Permit</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="gi-no">
+                      {lookupType === 'DO' ? 'DO number' : 'Permit number'}
+                    </Label>
                     <Input
                       id="gi-no"
                       className="w-40"
@@ -224,9 +298,9 @@ export default function GateInPage() {
               <table className="w-full text-sm [&_td]:px-2 [&_th]:px-2">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
-                    <th className="py-2">DO</th>
+                    <th className="py-2">{route === 'PMT' ? 'Permit' : 'DO'}</th>
                     <th>Customer</th>
-                    <th>Product · destination</th>
+                    <th>Product · {route === 'PMT' ? 'area' : 'destination'}</th>
                     <th className="text-right">Left (t)</th>
                     <th className="w-36">{packingType === 'BAG' ? 'Bags' : 'Tons'}</th>
                     <th className="w-10" />
@@ -234,9 +308,9 @@ export default function GateInPage() {
                 </thead>
                 <tbody>
                   {docs.map((d, i) => (
-                    <tr key={d.docNo} className="border-b">
+                    <tr key={d.key} className="border-b">
                       <td className="py-2 font-mono">
-                        {d.doType} {d.doNo}
+                        {d.docType === 'PMT' ? d.permitNo : `${d.doType} ${d.doNo}`}
                       </td>
                       <td>
                         {d.customerCode} {d.customerName ?? ''}
@@ -247,7 +321,7 @@ export default function GateInPage() {
                       <td className="text-right tabular-nums">{fmtQty(d.remainingTon)}</td>
                       <td>
                         <Input
-                          aria-label={`Planned ${packingType === 'BAG' ? 'bags' : 'tons'} for DO ${d.doNo}`}
+                          aria-label={`Planned ${packingType === 'BAG' ? 'bags' : 'tons'} for ${docLabel(d)}${d.docType === 'PMT' ? ` ${d.destName}` : ''}`}
                           inputMode="decimal"
                           value={packingType === 'BAG' ? d.plannedBags : d.plannedTon}
                           onChange={(e) =>
@@ -269,7 +343,7 @@ export default function GateInPage() {
                         <Button
                           size="icon"
                           variant="ghost"
-                          aria-label={`Remove DO ${d.doNo}`}
+                          aria-label={`Remove ${docLabel(d)}${d.docType === 'PMT' ? ` ${d.destName}` : ''}`}
                           onClick={() => setDocs((x) => x.filter((_, j) => j !== i))}
                         >
                           <Trash2 className="size-4" />
@@ -280,7 +354,7 @@ export default function GateInPage() {
                   {!docs.length && (
                     <tr>
                       <td colSpan={6} className="py-6 text-center text-muted-foreground">
-                        No DO yet. Scan the DO print the driver brought.
+                        No document yet. Scan the DO or permit print the driver brought.
                       </td>
                     </tr>
                   )}
@@ -372,7 +446,9 @@ export default function GateInPage() {
           <Section title="Gate pass" className="xl:sticky xl:top-20">
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between">
-                <dt className="text-muted-foreground">DOs</dt>
+                <dt className="text-muted-foreground">
+                  {route === 'PMT' ? 'Permit areas' : 'DOs'}
+                </dt>
                 <dd>{docs.length}</dd>
               </div>
               <div className="flex justify-between">
@@ -387,7 +463,8 @@ export default function GateInPage() {
               className="mt-4 w-full"
               disabled={!docs.length || busy === 'in'}
             >
-              {busy === 'in' && <Loader2 className="size-4 animate-spin" />} Issue gate pass and DC
+              {busy === 'in' && <Loader2 className="size-4 animate-spin" />} Issue gate pass and{' '}
+              {route === 'PMT' ? 'delivery memo' : 'DC'}
             </Button>
             {done && (
               <div className="mt-4 rounded-md border bg-success/10 p-3 text-sm">
@@ -399,7 +476,10 @@ export default function GateInPage() {
                     </>
                   ) : (
                     <>
-                      Gate pass {done.gpId} · DC {done.dcNo}{' '}
+                      Gate pass {done.gpId} ·{' '}
+                      {done.route === 'PMT'
+                        ? `DM ${done.lines.map((l) => l.dmNo).join(', ')}`
+                        : `DC ${done.dcNo}`}{' '}
                       <StatusBadge tone="success">{done.status.toLowerCase()}</StatusBadge>
                     </>
                   )}
@@ -422,7 +502,7 @@ export default function GateInPage() {
       <ReasonDialog
         open={lookupOpen}
         onOpenChange={setLookupOpen}
-        title={`Find DO ${lookupNo} without its QR`}
+        title={`Find ${lookupType === 'DO' ? 'DO' : 'permit'} ${lookupNo} without its QR`}
         description="Allowed when the print cannot be scanned. The reason is recorded in the audit log."
         confirmLabel="Find"
         onConfirm={lookup}

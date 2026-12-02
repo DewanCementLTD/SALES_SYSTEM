@@ -10,6 +10,7 @@ import { onApproved, onRejected, requestApproval } from '../approvals/service.js
 import { recordAudit } from '../audit/service.js';
 import { SettingsReader } from '../settings/service.js';
 import { getGatePass } from './gate.js';
+import { weighMemos } from './dm.js';
 import { tryFinalise } from './invoice.js';
 import { getReading } from './readings.js';
 
@@ -166,8 +167,14 @@ export async function captureGross(tx, actor, gpId, src, { reweigh = false } = {
     VARIANCE_PCT: v.variancePct,
     VARIANCE_STATUS: v.withinTolerance ? 'OK' : 'BLOCKED',
   });
-  // BR-WGT-04: DC weight = net; BR-WGT-06: net split over the DC lines
-  if (gp.dcNo) {
+  // BR-WGT-04: DC weight = net; BR-WGT-06: net split over the DC lines (delivery memos)
+  if (gp.route === 'PMT' && gp.lines.length) {
+    const parts = allocateKg(
+      netKg,
+      gp.lines.map((l) => dec(l.plannedTon).times(1000).round().toNumber()),
+    );
+    await weighMemos(tx, gp, parts, t.kg);
+  } else if (gp.dcNo) {
     const parts = allocateKg(
       netKg,
       gp.lines.map((l) => dec(l.plannedTon).times(1000).round().toNumber()),

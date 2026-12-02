@@ -1,4 +1,6 @@
 // DC details and print data (BUSINESS_RULES BR-DC-03, BR-EXIT-01, BR-QR-04; TASKS P3-11).
+// Permit route: the delivery memos keep the bag type and remarks (FH_DELIVERY_MEMO.BAGTYP /
+// REMARKS); there is no supplier, container or seal column on a memo.
 import { businessDate, dec } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
 import { recordAudit } from '../audit/service.js';
@@ -26,6 +28,24 @@ export async function updateDc(tx, actor, gpId, body) {
       { b: gp.brnch, c: body.bagsId },
     );
     if (!bag) throw Errors.validation(`Bag type ${body.bagsId} is not in the list`);
+  }
+  if (gp.route === 'PMT') {
+    if (body.bagSupplier || body.containerNo || body.sealNo)
+      throw Errors.validation(
+        'A delivery memo keeps only the bag type and remarks (no supplier, container or seal)',
+      );
+    await tx.exec(
+      `UPDATE FH_DELIVERY_MEMO SET BAGTYP = :bag, REMARKS = :rem WHERE BRNCH = :b AND GP_ID = :g`,
+      { bag: body.bagsId ?? null, rem: body.remarks ?? null, b: gp.brnch, g: gp.gpId },
+    );
+    await recordAudit(tx, actor.audit, {
+      entity: 'FH_DELIVERY_MEMO',
+      key: `${gp.brnch}|${gp.dcNo}`,
+      action: 'UPDATE',
+      brnch: gp.brnch,
+      newValues: body,
+    });
+    return dcDetails(tx, gp);
   }
   await tx.exec(
     `UPDATE FH_DELIVERY_CHALLAN SET BAG_SUPPLIER = :sup, BAGS_ID = :bag, CONTAINER_NO = :cont,
@@ -55,6 +75,23 @@ export async function updateDc(tx, actor, gpId, body) {
 }
 
 export async function dcDetails(tx, gp) {
+  if (gp.route === 'PMT') {
+    const m = await tx.one(
+      `SELECT * FROM (SELECT m.BAGTYP, b.BAG_DESC, m.REMARKS, m.DM_DATE FROM FH_DELIVERY_MEMO m
+          LEFT JOIN BAG b ON b.BRNCH = m.BRNCH AND b.BAG_CD = m.BAGTYP
+         WHERE m.BRNCH = :b AND m.GP_ID = :g ORDER BY m.DM_NO) WHERE ROWNUM = 1`,
+      { b: gp.brnch, g: gp.gpId },
+    );
+    return {
+      bagSupplier: null,
+      bagsId: m?.BAGTYP === null || m?.BAGTYP === undefined ? null : Number(m.BAGTYP),
+      bagDesc: m?.BAG_DESC ?? null,
+      containerNo: null,
+      sealNo: null,
+      remarks: m?.REMARKS && !String(m.REMARKS).startsWith('Cancelled:') ? m.REMARKS : null,
+      dcDate: m?.DM_DATE ? businessDate(m.DM_DATE) : null,
+    };
+  }
   const r = await tx.one(
     `SELECT d.BAG_SUPPLIER, d.BAGS_ID, b.BAG_DESC, d.CONTAINER_NO, d.SEAL_NO, d.NEW_REMARKS, d.DC_DATE
        FROM FH_DELIVERY_CHALLAN d LEFT JOIN BAG b ON b.BRNCH = d.BRNCH AND b.BAG_CD = d.BAGS_ID
@@ -77,7 +114,7 @@ export async function dcPrintData(tx, gpId) {
   const gp = await getGatePass(tx, gpId);
   if (!gp.dcNo) throw Errors.invalidState('This gate pass has no DC');
   const lines = [];
-  for (const l of gp.lines) {
+  for (const l of gp.route === 'PMT' ? [] : gp.lines) {
     const d = await tx.one(
       `SELECT NVL(d.PRODUCT_CODE, t.PRODUCT_CODE) AS PRODUCT_CODE, t.DO_DESC
          FROM DELIVERY_ORDER d LEFT JOIN DELIVERY_ORDER_TYPE t ON t.BRNCH = d.BRNCH AND t.DO_CODE = d.DO_TYPE
@@ -101,8 +138,15 @@ export async function dcPrintData(tx, gpId) {
         { b: gp.brnch, c: gp.destArea },
       )
     : null;
+  if (gp.route === 'PMT')
+    for (const l of gp.lines)
+      lines.push({
+        ...l,
+        tons: l.allocNetKg !== null ? dec(l.allocNetKg).dividedBy(1000).toFixed(3) : l.plannedTon,
+      });
   return {
     brnch: gp.brnch,
+    kind: gp.route === 'PMT' ? 'DM' : 'DC',
     gatePass: gp,
     lines,
     dc: await dcDetails(tx, gp),
@@ -111,7 +155,14 @@ export async function dcPrintData(tx, gpId) {
       name: c?.CUSTOMER_NAME ?? gp.customerName,
       address: [c?.CUSTOMER_ADDRESS1, c?.CUSTOMER_ADDRESS2].filter(Boolean).join(', ') || null,
     },
-    destination: gp.destArea ? `${gp.destArea} ${city?.N ?? ''}`.trim() : null,
+    destination:
+      gp.route === 'PMT'
+        ? [...new Set(gp.lines.map((l) => `${l.areaDoc ?? ''} ${l.areaName ?? ''}`.trim()))].join(
+            ', ',
+          ) || null
+        : gp.destArea
+          ? `${gp.destArea} ${city?.N ?? ''}`.trim()
+          : null,
     invoices: await invoicesOf(tx, gp.gpId),
     terms: await printTexts(tx, gp.brnch, 'DC_TERMS'),
   };

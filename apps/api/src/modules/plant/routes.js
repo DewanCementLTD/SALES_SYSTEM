@@ -113,9 +113,16 @@ const zGatePassFull = zGatePass.extend({
   lines: z.array(
     z.object({
       srNo: z.number(),
-      doType: z.string(),
-      doNo: z.string(),
+      doType: zN,
+      doNo: zN,
       ocNo: zN,
+      // permit route (delivery memo)
+      dmNo: zN.optional(),
+      permitNo: zN.optional(),
+      lnkno: zNum.optional(),
+      areaDoc: zN.optional(),
+      areaName: zN.optional(),
+      productCode: zN.optional(),
       plannedBags: zNum,
       plannedTon: z.string(),
       allocNetKg: zNum,
@@ -130,6 +137,8 @@ const zInvoiceBrief = z.object({
   invoiceId: z.number(),
   invoiceNo: z.string(),
   doNo: z.string().nullable(),
+  dmNo: z.string().nullable().optional(),
+  permitNo: z.string().nullable().optional(),
   qtyTon: z.string(),
   ratePerTon: z.string(),
   saleProceeds: z.string(),
@@ -296,7 +305,7 @@ export default async function plantRoutes(app) {
       schema: {
         tags,
         summary:
-          'Gate-in (BR-GATE-01…06): gate pass + DC issued with planned quantities; DO route (permit route pending)',
+          'Gate-in (BR-GATE-01…06): gate pass + DC (DO route) or one delivery memo per permit area (permit route) issued with planned quantities',
         body: zGateIn,
         response: { 200: zGatePassFull, 201: zGatePassFull },
       },
@@ -616,9 +625,11 @@ export default async function plantRoutes(app) {
       schema: {
         tags,
         summary:
-          'Queue the DC + gate pass PDF (signed gate-pass QR for the exit, BR-EXIT-01); file in GET /files?entity=FH_DELIVERY_CHALLAN&key={brnch}|{dcType}|{dcNo}',
+          'Queue the DC (or delivery memo) + gate pass PDF (signed gate-pass QR for the exit, BR-EXIT-01); file in GET /files?entity=FH_DELIVERY_CHALLAN (permit route: FH_DELIVERY_MEMO)&key={brnch}|{dcType}|{dcNo}',
         params: zGpParams,
-        response: { 202: z.object({ outboxId: z.number(), entityKey: z.string() }) },
+        response: {
+          202: z.object({ outboxId: z.number(), entityKey: z.string(), entity: z.string() }),
+        },
       },
     },
     async (request, reply) => {
@@ -628,23 +639,24 @@ export default async function plantRoutes(app) {
         if (data.brnch !== request.session.brnch)
           throw Errors.notFound(`Gate pass ${request.params.gpId}`);
         const entityKey = `${data.brnch}|${data.gatePass.dcType}|${data.gatePass.dcNo}`;
+        const entity = data.kind === 'DM' ? 'FH_DELIVERY_MEMO' : 'FH_DELIVERY_CHALLAN';
         const r = await enqueue(tx, {
           brnch: data.brnch,
           eventType: 'PDF_RENDER',
-          aggregateType: 'FH_DELIVERY_CHALLAN',
+          aggregateType: entity,
           aggregateKey: entityKey,
           channel: 'JOB',
           dedupKey: `PDF_RENDER|DC|${entityKey}|${now.getTime()}`,
           payload: {
             template: 'delivery-challan',
-            entity: 'FH_DELIVERY_CHALLAN',
+            entity,
             entityKey,
-            fileName: `dc-${data.gatePass.dcNo}.pdf`,
+            fileName: `${data.kind === 'DM' ? 'dm' : 'dc'}-${data.gatePass.dcNo}.pdf`,
             data,
           },
           now,
         });
-        return { outboxId: r.outboxId, entityKey };
+        return { outboxId: r.outboxId, entityKey, entity };
       }, request.txOpts('plant.dc-print'));
       return reply.status(202).send(res);
     },

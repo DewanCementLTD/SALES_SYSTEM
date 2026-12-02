@@ -42,6 +42,15 @@ describe('ledger (P2-00)', () => {
     expect(
       narration.invoice({ dcNo: '175002', invoiceNo: '8445', qtyTon: '35', rate: '24300' }),
     ).toBe('DC # 175002 · INV # 8445 · 35.000 t @ 24,300.00');
+    expect(
+      narration.invoice({
+        dmNo: '12',
+        permitNo: '2027640.1',
+        invoiceNo: '8446',
+        qtyTon: '20',
+        rate: '25070',
+      }),
+    ).toBe('DM # 12 · Permit # 2027640.1 · INV # 8446 · 20.000 t @ 25,070.00');
     expect(narration.do({ doNo: 9, qtyTon: '10.5', rate: '1000' })).toBe(
       'DO # 9 · 10.500 t @ 1,000.00',
     );

@@ -122,9 +122,14 @@ export const narration = {
     join([`Cancelled ${what} # ${no}`, qtyTon ? `${qtyStr(qtyTon)} t undispatched` : null]),
   adjust: ({ what, no, fromTon, toTon }) =>
     join([`Qty adjusted ${what} # ${no}`, `${qtyStr(fromTon)} → ${qtyStr(toTon)} t`]),
-  /** `DC # 175002 · INV # 8445 · 35.000 t @ 24,300.00` */
-  invoice: ({ dcNo, invoiceNo, qtyTon, rate }) =>
-    join([`DC # ${dcNo}`, `INV # ${invoiceNo}`, `${qtyStr(qtyTon)} t @ ${amt(rate)}`]),
+  /** `DC # 175002 · INV # 8445 · 35.000 t @ 24,300.00`; permit route: `DM # 12 · Permit # 2027640.1 · INV # …` */
+  invoice: ({ dcNo, dmNo, permitNo, invoiceNo, qtyTon, rate }) =>
+    join([
+      dmNo ? `DM # ${dmNo}` : `DC # ${dcNo}`,
+      permitNo ? `Permit # ${permitNo}` : null,
+      `INV # ${invoiceNo}`,
+      `${qtyStr(qtyTon)} t @ ${amt(rate)}`,
+    ]),
   wht: ({ invoiceNo, section, ratePct }) =>
     join([`WHT · INV # ${invoiceNo}`, section, ratePct ? `${ratePct}%` : null]),
   note: ({ kind, noteNo, reason }) =>
