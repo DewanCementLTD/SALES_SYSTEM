@@ -11,6 +11,26 @@ import { footerTemplate } from './letterhead.js';
 import { legacyDocument, legacyHead, row, stamp } from './legacy.js';
 
 const d = (v) => (v ? displayDate(`${v}T00:00:00+05:00`) : '');
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+/** Legacy DO date: "03 July 2026". */
+const longDate = (v) => {
+  if (!v) return '';
+  const [y, m, day] = String(v).slice(0, 10).split('-');
+  return `${day} ${MONTHS[Number(m) - 1]} ${y}`;
+};
 const REG = { R: 'REGISTERED', U: 'UNREGISTERED' };
 
 const CSS = `
@@ -28,6 +48,7 @@ const CSS = `
   .do-sig .l { font-weight: 700; margin-top: 4px; }
   .do-qr { width: 92px; }
   .do-end { border-bottom: 2.5px solid #111; margin-top: 10px; }
+  .do-frame { border: 1px solid #111; padding: 10px 12px 14px; }
 `;
 
 /** One DO sheet. @param {any} o DO (service mapDo + print extras) */
@@ -40,7 +61,7 @@ async function sheet(o, brnch, terms, qrSecret) {
   const instr = [o.bagName, REG[o.salesTaxType] ?? null, o.specialInstructions, o.instructions]
     .filter(Boolean)
     .filter((x, i, a) => a.indexOf(x) === i);
-  const body = html`<section class="sheet">
+  const body = html`<section class="sheet do-frame">
     <div class="bg-mark">YDC</div>
     ${stamp(mark)}
     <div class="z">
@@ -69,7 +90,7 @@ async function sheet(o, brnch, terms, qrSecret) {
         <div>
           ${row('Product Code', o.productCode, '108px')} ${row('Do Type', o.doType, '108px')}
           ${row('Delivery Order #', o.doNo, '108px')}
-          ${row('Date of Issue', d(o.issueDate), '108px')}
+          ${row('Date of Issue', longDate(o.issueDate), '108px')}
           ${row('Mode of Delivery', o.transportMode ?? 'TRUCK', '108px')}
         </div>
       </div>

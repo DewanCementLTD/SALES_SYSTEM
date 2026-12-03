@@ -199,3 +199,26 @@ export async function lookups(tx, brnch, types, nowMs, cache) {
   }
   return out;
 }
+
+/**
+ * Activate / deactivate a product (feedback 4 Dec 2026): STATUS of its latest period O / C.
+ * Inactive products are not offered on new documents; existing documents keep them.
+ */
+export async function setProductActive(tx, actor, brnch, productCode, active) {
+  const items = await repo.productCodes(tx, brnch);
+  const p = items.find((x) => x.value === productCode);
+  if (!p) throw Errors.notFound(`Product ${productCode}`);
+  if (p.active !== active) {
+    await repo.setProductStatus(tx, brnch, productCode, active ? 'O' : 'C');
+    await recordAudit(tx, actor.audit, {
+      entity: 'PRODUCT_DESC_T',
+      key: `${brnch}|${productCode}|${p.period}`,
+      action: active ? 'ACTIVATE' : 'DEACTIVATE',
+      brnch,
+      oldValues: { status: p.active ? 'O' : 'C' },
+      newValues: { status: active ? 'O' : 'C' },
+    });
+    actor.lookupCache?.invalidate(brnch, 'product-codes');
+  }
+  return { ...p, active };
+}

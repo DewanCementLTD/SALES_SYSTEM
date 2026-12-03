@@ -9,6 +9,8 @@ import { OC_STATUS_SQL } from './builder.js';
 const toDate = (iso) => (iso ? new Date(`${iso}T00:00:00+05:00`) : null);
 const iso = (d) => (d ? businessDate(d) : null);
 const n2 = (v) => (v === null || v === undefined ? null : dec(v).toFixed(2));
+/** BRV description on the OC grid: instrument, cheque / reference and remarks. */
+const describe = (inst, cheque, rem) => [inst, cheque, rem].filter(Boolean).join(' · ') || null;
 
 const COLS = `o.BRNCH, TO_CHAR(o.ORDER_NO) AS ORDER_NO, TO_CHAR(o.SRF_NO) AS SRF_NO, o.YEAR, o.ORDER_DATE,
   o.CUSTOMER_CODE, c.CUSTOMER_NAME, o.PRODUCT_CODE, o.QUANTITY, o.AREA_CODE, o.DEST_GEO_CODE,
@@ -182,10 +184,11 @@ export async function writeSchedule(tx, { brnch, ocNo, srfNo, orderDate, lines }
 export async function brvLinks(tx, brnch, ocNo) {
   const rows = await tx.many(
     `SELECT l.SERNO, TO_CHAR(l.RECEIPT_NO) AS RECEIPT_NO, l.AMOUNT, l.CR_DATE, l.REM, r.CR_DATE AS BRV_DATE,
-            r.AMOUNT AS BRV_AMOUNT, r.APPLIED_AMT, r.CHEQUE_NO,
+            r.AMOUNT AS BRV_AMOUNT, r.APPLIED_AMT, r.CHEQUE_NO, r.REM AS BRV_REM, it.INST_DESC,
             NVL(r.DOC_STATUS, CASE r.RETURN_CD WHEN 'R' THEN 'BOUNCED' WHEN 'C' THEN 'CLEARED' ELSE 'VERIFIED' END) AS BRV_STATUS
        FROM ORDER_CONFIRM_BRV l
        LEFT JOIN CASH_CHEQUE_RECEIPTS r ON r.BRNCH = l.BRNCH AND r.RECEIPT_NO = l.RECEIPT_NO AND r.CASH_CHEQ_CD = 'Q'
+       LEFT JOIN INSTRUMENT_TYPE it ON it.BRNCH = r.BRNCH AND it.INST_CODE = r.INST_CODE
       WHERE l.BRNCH = :b AND l.ORDER_NO = :n AND NVL(l.AMOUNT, 0) > 0
       ORDER BY l.SERNO`,
     { b: brnch, n: ocNo },
@@ -199,6 +202,7 @@ export async function brvLinks(tx, brnch, ocNo) {
     chequeNo: r.CHEQUE_NO ?? null,
     brvStatus: r.BRV_STATUS,
     remarks: r.REM ?? null,
+    description: describe(r.INST_DESC, r.CHEQUE_NO, r.BRV_REM),
   }));
 }
 
@@ -206,8 +210,9 @@ export async function brvLinks(tx, brnch, ocNo) {
 export async function linkableBrvs(tx, brnch, customerCode) {
   const rows = await tx.many(
     `SELECT TO_CHAR(r.RECEIPT_NO) AS RECEIPT_NO, r.CR_DATE, r.AMOUNT, NVL(r.APPLIED_AMT, 0) AS APPLIED,
-            r.CHEQUE_NO, r.DOC_STATUS
+            r.CHEQUE_NO, r.DOC_STATUS, r.REM, it.INST_DESC
        FROM CASH_CHEQUE_RECEIPTS r
+       LEFT JOIN INSTRUMENT_TYPE it ON it.BRNCH = r.BRNCH AND it.INST_CODE = r.INST_CODE
       WHERE r.BRNCH = :b AND r.CUSTOMER_CODE = :c AND r.CASH_CHEQ_CD = 'Q'
         AND r.DOC_STATUS IN ('VERIFIED', 'CLEARED') AND r.AMOUNT > NVL(r.APPLIED_AMT, 0)
       ORDER BY r.CR_DATE, r.RECEIPT_NO`,
@@ -221,6 +226,7 @@ export async function linkableBrvs(tx, brnch, customerCode) {
     free: dec(r.AMOUNT).minus(dec(r.APPLIED)).toFixed(2),
     chequeNo: r.CHEQUE_NO ?? null,
     status: r.DOC_STATUS,
+    description: describe(r.INST_DESC, r.CHEQUE_NO, r.REM),
   }));
 }
 

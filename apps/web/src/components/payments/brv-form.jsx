@@ -25,7 +25,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { ReasonDialog } from '@/components/common/dialogs';
 import { ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { CustomerPicker } from '@/components/customers/customer-picker';
@@ -51,6 +51,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
 import { fmtDate, fmtDateTime, fmtPKR } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { useNextNumberLabel } from '@/lib/next-number';
 import { cn } from '@/lib/utils';
 
 export const BRV_TONE = {
@@ -269,6 +270,8 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
     defaultValues: toForm(brv, today),
   });
   const { control, register, setValue, formState } = form;
+  const brvDate = useWatch({ control, name: 'brvDate' });
+  const nextNo = useNextNumberLabel('BRV', brvDate, !brv);
   const err = (k) => formState.errors[k]?.message;
   const [customer, setCustomer] = useState(
     brv ? { customerCode: brv.customerCode, customerName: brv.customerName } : null,
@@ -311,7 +314,7 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
           <fieldset disabled={ro} className="grid gap-4 md:grid-cols-2">
             <Field label="BRV no.">
               <Input
-                value={brv?.receiptNo ?? 'Given when saved'}
+                value={brv?.receiptNo ?? nextNo}
                 readOnly
                 className="bg-secondary/50 font-mono"
               />

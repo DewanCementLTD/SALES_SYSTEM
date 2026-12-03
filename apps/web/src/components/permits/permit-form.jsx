@@ -37,6 +37,7 @@ import {
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { useNextNumberLabel } from '@/lib/next-number';
 import { cn } from '@/lib/utils';
 
 export const PERMIT_TONE = {
@@ -65,6 +66,7 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
   );
   const [productCode, setProduct] = useState(permit?.productCode ?? '');
   const [permitDate, setDate] = useState(permit?.permitDate ?? today);
+  const nextNo = useNextNumberLabel('PMT', permitDate, !permit);
   const [areas, setAreas] = useState(
     (permit?.areas ?? [])
       .filter((a) => a.status !== 'CANCELLED')
@@ -155,7 +157,7 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
             <div className="space-y-1.5">
               <Label>Permit no.</Label>
               <Input
-                value={permit?.permitNo ?? 'Given when saved'}
+                value={permit?.permitNo ?? nextNo}
                 readOnly
                 className="bg-secondary/50 font-mono"
               />
@@ -203,11 +205,13 @@ export function PermitForm({ brnch, permit, can, mine, onSave, command }) {
                   <SelectValue placeholder="Choose product" />
                 </SelectTrigger>
                 <SelectContent>
-                  {(lookups.data?.['product-codes'] ?? []).map((p) => (
-                    <SelectItem key={p.value} value={p.value}>
-                      {p.value} · {p.label}
-                    </SelectItem>
-                  ))}
+                  {(lookups.data?.['product-codes'] ?? [])
+                    .filter((p) => p.active || p.value === productCode)
+                    .map((p) => (
+                      <SelectItem key={p.value} value={p.value}>
+                        {p.value} · {p.label}
+                      </SelectItem>
+                    ))}
                 </SelectContent>
               </Select>
             </div>

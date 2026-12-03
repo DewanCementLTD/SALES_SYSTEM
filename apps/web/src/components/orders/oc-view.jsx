@@ -370,6 +370,8 @@ export function OcView({ oc, can, mine, command, onChanged }) {
               <thead className="bg-secondary/70 text-left">
                 <tr>
                   <th className="px-3 py-2">BRV #</th>
+                  <th className="px-3 py-2">BRV date</th>
+                  <th className="px-3 py-2">Description</th>
                   <th className="px-3 py-2">Status</th>
                   <th className="px-3 py-2 text-right">Applied (PKR)</th>
                   <th className="w-10" />
@@ -378,6 +380,8 @@ export function OcView({ oc, can, mine, command, onChanged }) {
               <tbody>
                 {links.map((l, i) => {
                   const known = oc.brvs.find((b) => b.receiptNo === l.receiptNo);
+                  const avail = oc.linkableBrvs.find((b) => b.receiptNo === l.receiptNo);
+                  const info = known ?? avail;
                   return (
                     <tr key={l.receiptNo} className="border-t">
                       <td className="px-3 py-1.5">
@@ -387,6 +391,10 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                         >
                           {l.receiptNo}
                         </Link>
+                      </td>
+                      <td className="px-3 py-1.5 whitespace-nowrap">{fmtDate(info?.brvDate)}</td>
+                      <td className="px-3 py-1.5 text-muted-foreground">
+                        {info?.description ?? '—'}
                       </td>
                       <td className="px-3 py-1.5">
                         {(known?.brvStatus ?? 'VERIFIED').toLowerCase()}
@@ -422,7 +430,7 @@ export function OcView({ oc, can, mine, command, onChanged }) {
               </tbody>
               <tfoot>
                 <tr className="border-t font-semibold">
-                  <td className="px-3 py-2" colSpan={2}>
+                  <td className="px-3 py-2" colSpan={4}>
                     Total
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">
@@ -454,7 +462,18 @@ export function OcView({ oc, can, mine, command, onChanged }) {
               <Stat label="DO ledger balance">
                 <LedgerAmount value={bal.data.doLedgerBalance} />
               </Stat>
-              <Stat label="Collected today">{fmtPKR(bal.data.todayCollection.total)}</Stat>
+              <Stat label="Today's collection">
+                <div className="text-sm font-normal">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">By cash</span>
+                    <span className="tabular-nums">{fmtPKR(bal.data.todayCollection.cash)}</span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">By cheque</span>
+                    <span className="tabular-nums">{fmtPKR(bal.data.todayCollection.cheque)}</span>
+                  </div>
+                </div>
+              </Stat>
               <Stat
                 label={short ? 'Shortfall' : 'OC value'}
                 tone={short ? 'border-danger/40 bg-danger/5 text-danger' : undefined}

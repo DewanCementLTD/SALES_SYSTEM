@@ -132,7 +132,12 @@ export default async function ledgerRoutes(app) {
                 }),
               ),
             }),
-            todayCollection: z.object({ total: zMoneyS, receipts: z.number() }),
+            todayCollection: z.object({
+              total: zMoneyS,
+              receipts: z.number(),
+              cash: zMoneyS,
+              cheque: zMoneyS,
+            }),
             value: zMoneyS.optional(),
             shortfall: zMoneyS.optional(),
           }),

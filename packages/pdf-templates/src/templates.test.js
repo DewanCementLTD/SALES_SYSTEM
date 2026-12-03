@@ -129,7 +129,7 @@ describe('Delivery Order print (BR-DO-03, BR-QR-01)', () => {
       },
       { runAt, qrSecret },
     );
-    expect(out.html.match(/class="sheet"/g)).toHaveLength(2);
+    expect(out.html.match(/class="sheet do-frame"/g)).toHaveLength(2);
     expect(out.html).toContain('22702003945');
     expect(out.html).toContain('REGISTERED');
   });
@@ -172,7 +172,9 @@ describe('Permit print (BR-PMT-04)', () => {
     // legacy layout: Zone → Territory → Area/City grid (REQUIREMENTS_SPEC 7.1)
     expect(out.html).toContain('<td>Rawalpindi</td>');
     expect(out.html).toContain('<td>RAWALPINDI CITY</td>');
-    expect(out.html).toContain('No expiry');
+    // no rate or amount on the print (feedback 4 Dec 2026)
+    expect(out.html).not.toContain('25,070.00');
+    expect(out.html).not.toContain('1,002,800.00');
     expect(out.html).toContain('Terms text not set up');
     await expect(verifyQr(out.qrPayload, qrSecret)).resolves.toMatchObject({
       ok: true,
@@ -214,9 +216,9 @@ describe('OC print (BR-OC-03)', () => {
       { runAt, qrSecret },
     );
     expect(out.html).toContain('No. 227000758.1');
-    expect(out.html).toContain('Less discount *');
-    expect(out.html).toContain('override pending');
-    expect(out.html).toContain('927,500.00');
+    // no rate or value on the print (feedback 4 Dec 2026)
+    expect(out.html).not.toContain('927,500.00');
+    expect(out.html).not.toContain('Price per ton');
     expect(out.html).toContain('class="watermark"><span>DRAFT');
   });
   it('a confirmed OC prints without a watermark; cancelled with CANCELLED', async () => {

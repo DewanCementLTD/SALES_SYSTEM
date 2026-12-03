@@ -215,6 +215,60 @@ export default async function masterRoutes(app) {
     );
   }
 
+  // products: active = latest period open (feedback 4 Dec 2026)
+  const zProduct = z.object({
+    value: z.string(),
+    label: z.string(),
+    active: z.boolean(),
+    period: z.number(),
+  });
+  app.get(
+    '/products',
+    {
+      config: { permission: P.masters.view },
+      schema: {
+        tags,
+        summary: 'Product codes of the current branch with their latest period and active flag',
+        response: { 200: z.object({ items: z.array(zProduct) }) },
+      },
+    },
+    async (request) => ({
+      items: await app.db.read(
+        (tx) => repo.productCodes(tx, request.session.brnch),
+        request.txOpts('products.list'),
+      ),
+    }),
+  );
+  for (const [cmd, active] of [
+    ['deactivate', false],
+    ['activate', true],
+  ]) {
+    app.post(
+      `/products/:productCode/${cmd}`,
+      {
+        config: { permission: P.masters.update },
+        schema: {
+          tags,
+          summary: `${cmd === 'activate' ? 'Open' : 'Close'} a product in the current branch (STATUS of its latest period); audited`,
+          params: z.object({ productCode: z.string().trim().min(1).max(4) }),
+          response: { 200: zProduct },
+        },
+      },
+      async (request) =>
+        app.db.withTx(
+          (tx) =>
+            svc.setProductActive(
+              tx,
+              actor(request),
+              request.session.brnch,
+              request.params.productCode,
+              active,
+            ),
+          request.txOpts(`products.${cmd}`),
+        ),
+    );
+  }
+
   app.get(
     '/lookups',
     {

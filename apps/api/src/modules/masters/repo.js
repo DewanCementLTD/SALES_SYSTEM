@@ -233,16 +233,35 @@ export async function lookup(tx, def, brnch) {
   }));
 }
 
-/** Product codes with the name of their latest period (for DO types, quotes …). */
+/**
+ * Product codes with the name of their latest period (for DO types, quotes …). A product is
+ * active when the STATUS of its latest period is 'O' (open; 'C' = closed, e.g. old export
+ * codes) — feedback 4 Dec 2026: only active products can be picked.
+ */
 export async function productCodes(tx, brnch) {
   const rows = await tx.many(
-    `SELECT p.PRODUCT_CODE AS V, p.PRODUCT_NAME AS L FROM PRODUCT_DESC_T p
+    `SELECT p.PRODUCT_CODE AS V, p.PRODUCT_NAME AS L, p.STATUS, p.PERIOD# AS PERIOD FROM PRODUCT_DESC_T p
       WHERE p.BRNCH = :brnch
         AND p.PERIOD# = (SELECT MAX(x.PERIOD#) FROM PRODUCT_DESC_T x WHERE x.BRNCH = p.BRNCH AND x.PRODUCT_CODE = p.PRODUCT_CODE)
       ORDER BY p.PRODUCT_CODE`,
     { brnch },
   );
-  return rows.map((r) => ({ value: r.V, label: r.L, active: true }));
+  return rows.map((r) => ({
+    value: r.V,
+    label: r.L,
+    active: r.STATUS !== 'C',
+    period: Number(r.PERIOD),
+  }));
+}
+
+/** Open (O) or close (C) a product: the STATUS of its latest period. Returns rows changed. */
+export async function setProductStatus(tx, brnch, productCode, status) {
+  return tx.exec(
+    `UPDATE PRODUCT_DESC_T p SET STATUS = :s
+      WHERE p.BRNCH = :b AND p.PRODUCT_CODE = :c
+        AND p.PERIOD# = (SELECT MAX(x.PERIOD#) FROM PRODUCT_DESC_T x WHERE x.BRNCH = :b AND x.PRODUCT_CODE = :c)`,
+    { s: status, b: brnch, c: productCode },
+  );
 }
 
 /** Customer zones (ZONE_DESC): CUSTOMER_INFO.ZONE_CODE must be one of these (FK_CUSTOMER_INFO_19). */

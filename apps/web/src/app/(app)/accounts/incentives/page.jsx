@@ -234,11 +234,13 @@ function NewSchemeDialog({ open, onOpenChange }) {
                         <SelectValue placeholder="Choose" />
                       </SelectTrigger>
                       <SelectContent>
-                        {(lookups.data?.['product-codes'] ?? []).map((o) => (
-                          <SelectItem key={o.value} value={o.value}>
-                            {o.value} · {o.label}
-                          </SelectItem>
-                        ))}
+                        {(lookups.data?.['product-codes'] ?? [])
+                          .filter((o) => o.active)
+                          .map((o) => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {o.value} · {o.label}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                   </div>

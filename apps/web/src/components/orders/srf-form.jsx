@@ -50,6 +50,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
+import { useNextNumberLabel } from '@/lib/next-number';
 import { cn } from '@/lib/utils';
 
 export const SRF_TONE = {
@@ -214,6 +215,7 @@ export function SrfForm({
     srf ? { customerCode: srf.customerCode, customerName: srf.customerName } : null,
   );
   const [otherCity, setOtherCity] = useState(false);
+  const nextNo = useNextNumberLabel('SRF', w.srfDate, !srf);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -321,14 +323,23 @@ export function SrfForm({
         <Section title="Information" icon={FileText}>
           <fieldset disabled={ro} className="grid gap-4 md:grid-cols-2">
             <Field label="SRF #">
-              <Input
-                value={srf?.srfNo ?? 'Given when saved'}
-                readOnly
-                className="bg-secondary/50 font-mono"
-              />
+              <Input value={srf?.srfNo ?? nextNo} readOnly className="bg-secondary/50 font-mono" />
             </Field>
             <Field label="SRF date" htmlFor="srfDate" required error={err('srfDate')}>
               <Input id="srfDate" type="date" {...register('srfDate')} />
+            </Field>
+            {/* customer's zone, as on the legacy SRF (REQUIREMENTS_SPEC 5; feedback 4 Dec 2026) */}
+            <Field label="Zone">
+              <Input
+                aria-label="Zone"
+                value={
+                  customer?.zoneCode
+                    ? `${customer.zoneCode}${customer.zoneName ? ` · ${customer.zoneName}` : ''}`
+                    : (srf?.customerZone ?? 'From the customer')
+                }
+                readOnly
+                className="bg-secondary/50"
+              />
             </Field>
             <Field
               label="Customer"

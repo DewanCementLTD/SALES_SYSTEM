@@ -46,9 +46,10 @@ export function legacyHead({
   right = '',
   name = 'Dewan Cement Limited',
   after = '',
+  logo = true,
 }) {
   return html`<header class="lg-head">
-    <img class="lg-logo" src="${raw(LOGO)}" alt="" />
+    ${logo ? html`<img class="lg-logo" src="${raw(LOGO)}" alt="" />` : ''}
     <div class="lg-co">
       <div class="n">${name}</div>
       ${sub ? html`<div class="s">${sub}</div>` : ''}

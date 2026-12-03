@@ -13,6 +13,7 @@ import {
 } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
 import { lineQtySql } from '../permits/sql.js';
+import { SettingsReader } from '../settings/service.js';
 import * as ledger from './service.js';
 
 /** DO states whose undispatched part is an open commitment. */
@@ -113,15 +114,39 @@ export async function approvedCredit(tx, brnch, code) {
   };
 }
 
-/** Receipts verified today (DC ledger credits of BRVs dated today). By instrument in P2-04. */
+/**
+ * Receipts verified today (DC ledger credits of BRVs dated today), split by cash (instrument in
+ * setting BRV_CASH_INSTRUMENTS, as R6) and cheque (the rest), as the legacy OC screen's "Today's
+ * collection" (feedback 4 Dec 2026).
+ */
 async function todayCollection(tx, brnch, code, today) {
-  const r = await tx.one(
-    `SELECT NVL(SUM(CREDIT), 0) AS AMT, COUNT(*) AS N FROM CUSTOMER_LEDGER
-      WHERE BRNCH = :b AND CUSTOMER_CODE = :c AND LEDGER_TYPE = 'DC' AND DOC_TYPE = 'BRV'
-        AND ENTRY_KIND = 'RECEIPT' AND ENTRY_DATE = TO_DATE(:d, 'YYYY-MM-DD')`,
+  const rows = await tx.many(
+    `SELECT r.INST_CODE, NVL(SUM(l.CREDIT), 0) AS AMT, COUNT(*) AS N FROM CUSTOMER_LEDGER l
+       LEFT JOIN CASH_CHEQUE_RECEIPTS r ON r.BRNCH = l.BRNCH AND TO_CHAR(r.RECEIPT_NO) = l.DOC_NO
+        AND r.CASH_CHEQ_CD = 'Q'
+      WHERE l.BRNCH = :b AND l.CUSTOMER_CODE = :c AND l.LEDGER_TYPE = 'DC' AND l.DOC_TYPE = 'BRV'
+        AND l.ENTRY_KIND = 'RECEIPT' AND l.ENTRY_DATE = TO_DATE(:d, 'YYYY-MM-DD')
+      GROUP BY r.INST_CODE`,
     { b: brnch, c: code, d: today },
   );
-  return { total: dec(r.AMT).toFixed(2), receipts: Number(r.N) };
+  const cashCodes = String((await new SettingsReader(tx).get(brnch, 'BRV_CASH_INSTRUMENTS')) ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  let cash = dec(0);
+  let cheque = dec(0);
+  let n = 0;
+  for (const r of rows) {
+    n += Number(r.N);
+    if (cashCodes.includes(r.INST_CODE)) cash = cash.plus(dec(r.AMT));
+    else cheque = cheque.plus(dec(r.AMT));
+  }
+  return {
+    total: cash.plus(cheque).toFixed(2),
+    receipts: n,
+    cash: cash.toFixed(2),
+    cheque: cheque.toFixed(2),
+  };
 }
 
 /**

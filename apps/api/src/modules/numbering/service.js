@@ -38,3 +38,20 @@ export async function nextNumber(tx, { brnch, year, docType }) {
   );
   return next;
 }
+
+/**
+ * The number the next save would get, without taking it (no lock, no update). Shown on new
+ * forms instead of "Given when saved" (feedback 4 Dec 2026); it can still change when another
+ * user saves the same document type first. Null when numbering is not set up.
+ * @param {import('../../lib/oracle/db.js').Tx} tx
+ * @param {{ brnch: number, year: number, docType: string }} key
+ * @returns {Promise<string|null>}
+ */
+export async function peekNumber(tx, { brnch, year, docType }) {
+  const row = await tx.one(
+    `SELECT TO_CHAR(LAST_NO + 1) AS NEXT_NO FROM DOC_SEQUENCE
+      WHERE BRNCH = :b AND YEAR = :y AND DOC_TYPE = :t`,
+    { b: brnch, y: year, t: docType },
+  );
+  return row?.NEXT_NO ?? null;
+}

@@ -1,8 +1,8 @@
 // City Wise Permit print in the legacy layout (REQUIREMENTS_SPEC 7.1, page 20 of the business
 // document; feedback 3 Dec 2026): permit no, date, valid to, customer, permit quantity, product and
 // the Zone → Territory → Area/City grid with quantity; terms from PRINT_TEXT PERMIT_TERMS (48-hour
-// wording, never invented). Additions of the new system: signed QR (BR-QR-01), CANCELLED stamp,
-// rate and amount per area.
+// wording, never invented). Additions of the new system: signed QR for the gate (BR-QR-01) and a
+// CANCELLED stamp. No rate or amount (feedback 4 Dec 2026: confidential, not on any print).
 import { BRANCHES, displayDate, displayDateTime, formatAmount, signQr } from '@dcl/shared';
 import { qrSvg } from './codes.js';
 import { html, raw } from './html.js';
@@ -13,8 +13,11 @@ const d = (v) => (v ? displayDate(`${v}T00:00:00+05:00`) : '');
 const CSS = `
   .pm-top { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 24px; margin-top: 10px; }
   .pm-grid { margin-top: 12px; }
-  .pm-grid tfoot td { background: #e6e6e6; font-weight: 700; }
-  .pm-foot { display: grid; grid-template-columns: 1fr 100px; gap: 16px; margin-top: 24px; align-items: end; }
+  .pm-grid tfoot td { background: #bdbdbd; font-weight: 700; }
+  .pm-grid th { background: #fff; }
+  .lg-co .n { color: #111; }
+  .lg-co .t { color: #111; font-size: 11pt; }
+  .pm-foot { display: grid; grid-template-columns: 1fr 100px; gap: 16px; margin-top: 150px; align-items: end; }
 `;
 
 /** @param {{ brnch: number, permit: any, terms: string[] }} data */
@@ -31,12 +34,13 @@ async function permit(data, { runAt, qrSecret }) {
     <div class="z">
       ${legacyHead({
         title: 'City Wise Permit',
+        logo: false,
         name: `Dewan Cement Limited ${city}`.trim(),
         right: html`<div class="muted">${displayDateTime(runAt)}</div>`,
       })}
       <div class="pm-top">
         ${row('Permit No', p.permitNo, '86px')} ${row('Permit Date', d(p.permitDate), '86px')}
-        ${row('Valid To', p.validTo ? d(p.validTo) : 'No expiry', '70px')}
+        ${row('Valid To', d(p.validTo), '70px')}
         <div style="grid-column: span 2">
           ${row('Customer', `${p.customerCode}   ${p.customerName ?? ''}`, '86px')}
         </div>
@@ -55,8 +59,6 @@ async function permit(data, { runAt, qrSecret }) {
             <th>Area Code</th>
             <th>Area / City Name</th>
             <th class="num">Quantity</th>
-            <th class="num">Rate</th>
-            <th class="num">Amount</th>
           </tr>
         </thead>
         <tbody>
@@ -70,8 +72,6 @@ async function permit(data, { runAt, qrSecret }) {
                 <td class="c">${a.areaDoc}</td>
                 <td>${a.areaName ?? ''}</td>
                 <td class="num">${formatAmount(a.qtyTon, { decimals: 2 })}</td>
-                <td class="num">${formatAmount(a.rate)}</td>
-                <td class="num">${formatAmount(a.amount)}</td>
               </tr>`,
           )}
         </tbody>
@@ -79,8 +79,6 @@ async function permit(data, { runAt, qrSecret }) {
           <tr>
             <td colspan="6" class="c">Total:</td>
             <td class="num">${formatAmount(p.qtyTon, { decimals: 2 })}</td>
-            <td></td>
-            <td class="num">${p.value ? formatAmount(p.value) : ''}</td>
           </tr>
         </tfoot>
       </table>

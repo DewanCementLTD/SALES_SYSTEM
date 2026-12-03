@@ -64,6 +64,13 @@ describe('customers (P1-03)', () => {
     const khi = await maker.get('/api/v1/customers/code-preview?geoCode=Z1-T21-A101-C501');
     expect(khi.statusCode, khi.body).toBe(200);
     expect(khi.json().code).toMatch(/^121-101-\d{3}$/);
+    // a 3-digit Karachi area (Sindh › 22 › 103 Upper Sindh › 519 Nawabshah) is saved (was a 500)
+    const sindh = await maker.post(
+      '/api/v1/customers',
+      newCustomer({ customerName: 'TEST SINDH TRADERS', geoCode: 'Z2-T22-A103-C519' }),
+    );
+    expect(sindh.statusCode, sindh.body).toBe(201);
+    expect(sindh.json().customer.customerCode).toMatch(/^222-103-\d{3}$/);
     const res = await created(maker);
     expect(res.customer).toMatchObject({
       customerCode: preview.code,

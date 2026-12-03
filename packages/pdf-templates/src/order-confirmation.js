@@ -1,27 +1,16 @@
-// Order Confirmation print (PRD 4.4, BR-OC-03): customer, product, quantity, price breakdown with
-// override marks (BR-OC-02), schedule, linked BRVs, DOs created; terms from PRINT_TEXT OC_TERMS
+// Order Confirmation print (PRD 4.4, BR-OC-03): customer, product, quantity, schedule, linked
+// BRVs, DOs created. No rate, price or amount is printed (feedback 4 Dec 2026: prices are
+// confidential between the buyer and the company; they stay on the OC screen); terms from PRINT_TEXT OC_TERMS
 // (never invented). DRAFT watermark until approved, CANCELLED on a cancelled OC.
-import { OC_PRICE_LABELS, displayDate, formatAmount } from '@dcl/shared';
+import { displayDate, formatAmount } from '@dcl/shared';
 import { html } from './html.js';
 import { footerTemplate, page } from './letterhead.js';
 
 const d = (v) => (v ? displayDate(`${v}T00:00:00+05:00`) : '—');
-const PRICE_ROWS = [
-  'retailPrice',
-  'tradeDisc',
-  'tradeDiscPrice',
-  'salesTax',
-  'fed',
-  'consPrice',
-  'expense',
-  'discount',
-  'netPrice',
-];
 
 /** @param {{ brnch: number, oc: any, breakdown: Record<string,string>, overridden: string[], terms: string[] }} data */
 async function orderConfirmation(data, { runAt }) {
   const o = data.oc;
-  const over = new Set(data.overridden ?? []);
   const body = html`
     <div class="grid" style="margin-top:10px">
       <div>
@@ -33,37 +22,12 @@ async function orderConfirmation(data, { runAt }) {
       </div>
       <div>
         <span class="muted">Product / destination</span><br />${o.productCode} ·
-        ${o.destName ?? '—'}${o.priceCode ? html` · price code ${o.priceCode}` : ''}
+        ${o.destName ?? '—'}
       </div>
       <div>
         <span class="muted">Quantity</span><br />${formatAmount(o.qtyTon, { decimals: 2 })} t
       </div>
     </div>
-    <h2>Price per ton (PKR)</h2>
-    <table>
-      <tbody>
-        ${PRICE_ROWS.map(
-          (k) =>
-            html`<tr>
-              <td>${OC_PRICE_LABELS[k]}${over.has(k) ? ' *' : ''}</td>
-              <td class="num">${formatAmount(data.breakdown[k])}</td>
-            </tr>`,
-        )}
-        <tr>
-          <td><b>OC value</b></td>
-          <td class="num"><b>${formatAmount(data.breakdown.value)}</b></td>
-        </tr>
-      </tbody>
-    </table>
-    ${
-      over.size
-        ? html`<p class="muted">
-          * differs from the trade price${
-            o.priceOverride === 'A' ? ' (override approved)' : ' (override pending)'
-          }
-        </p>`
-        : ''
-    }
     <h2>Schedule</h2>
     <table>
       <thead>
@@ -93,7 +57,6 @@ async function orderConfirmation(data, { runAt }) {
                 <th>BRV #</th>
                 <th>Date</th>
                 <th>Cheque</th>
-                <th class="num">Applied (PKR)</th>
               </tr>
             </thead>
             <tbody>
@@ -103,7 +66,6 @@ async function orderConfirmation(data, { runAt }) {
                     <td>${b.receiptNo}</td>
                     <td>${d(b.brvDate)}</td>
                     <td>${b.chequeNo ?? '—'}</td>
-                    <td class="num">${formatAmount(b.amount)}</td>
                   </tr>`,
               )}
             </tbody>

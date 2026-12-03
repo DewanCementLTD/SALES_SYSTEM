@@ -121,7 +121,13 @@ describe('ledger (P2-00)', () => {
     const card = before.credit.legacyCreditLimit ?? '0.00';
     const expected = (750000 + Number(card) - Number(before.openCommitments)).toFixed(2);
     expect(before.available).toBe(expected);
-    expect(before.todayCollection).toEqual({ total: '750000.00', receipts: 1 });
+    // no BRV row behind this ledger credit: counted as cheque (cash = BRV_CASH_INSTRUMENTS)
+    expect(before.todayCollection).toEqual({
+      total: '750000.00',
+      receipts: 1,
+      cash: '0.00',
+      cheque: '750000.00',
+    });
 
     const fin = await as({ 1: ['FINANCE'] });
     const res = await fin.get(`/api/v1/customers/1/${CUST}/balance?value=99999999`);

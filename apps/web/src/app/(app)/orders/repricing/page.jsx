@@ -145,11 +145,13 @@ export default function RepricingPage() {
                 <SelectValue placeholder="Choose" />
               </SelectTrigger>
               <SelectContent>
-                {(products.data?.['product-codes'] ?? []).map((p) => (
-                  <SelectItem key={p.value} value={p.value}>
-                    {p.value} · {p.label}
-                  </SelectItem>
-                ))}
+                {(products.data?.['product-codes'] ?? [])
+                  .filter((p) => p.active)
+                  .map((p) => (
+                    <SelectItem key={p.value} value={p.value}>
+                      {p.value} · {p.label}
+                    </SelectItem>
+                  ))}
               </SelectContent>
             </Select>
           </div>

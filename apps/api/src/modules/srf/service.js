@@ -13,7 +13,7 @@ import {
 import { Errors } from '../../lib/errors.js';
 import { recordAudit } from '../audit/service.js';
 import * as customers from '../customers/repo.js';
-import { productCodeExists, refExists } from '../masters/repo.js';
+import { productCodeExists, productCodes, refExists } from '../masters/repo.js';
 import { nextNumber } from '../numbering/service.js';
 import { OC_STATUS_SQL, cancelOcRow, createDraftOc } from '../oc/builder.js';
 import { SettingsReader } from '../settings/service.js';
@@ -29,8 +29,11 @@ export async function getSrf(tx, brnch, srfNo, opts) {
   return { ...srf, schedule: await repo.schedule(tx, brnch, srfNo) };
 }
 
-/** Checks against the database (customer can trade, product/destination/masters exist). */
-async function checkRefs(tx, brnch, body) {
+/**
+ * Checks against the database (customer can trade, product/destination/masters exist). A product
+ * or bag newly chosen (different from `keep`, the saved SRF) must be active (feedback 4 Dec 2026).
+ */
+async function checkRefs(tx, brnch, body, keep = null) {
   const c = await customers.getCustomer(tx, brnch, body.customerCode);
   if (!c) throw Errors.notFound(`Customer ${body.customerCode}`);
   const t = canTrade(c);
@@ -39,6 +42,10 @@ async function checkRefs(tx, brnch, body) {
   const problems = [];
   if (!(await productCodeExists(tx, brnch, body.productCode)))
     problems.push({ path: 'productCode', message: 'Unknown product' });
+  else if (body.productCode !== keep?.productCode) {
+    const p = (await productCodes(tx, brnch)).find((x) => x.value === body.productCode);
+    if (p && !p.active) problems.push({ path: 'productCode', message: 'Product is inactive' });
+  }
   const geo = await tx.one('SELECT ACTIVE FROM GEO_HIERARCHY WHERE BRNCH = :b AND GEO_CODE = :g', {
     b: brnch,
     g: body.destGeoCode,
@@ -50,6 +57,13 @@ async function checkRefs(tx, brnch, body) {
   if (body.bagCode !== null && body.bagCode !== undefined) {
     if (!(await refExists(tx, MASTERS.bags, brnch, body.bagCode)))
       problems.push({ path: 'bagCode', message: 'Unknown bag' });
+    else if (String(body.bagCode) !== String(keep?.bagCode ?? '')) {
+      const b = await tx.one('SELECT ACTIVE FROM BAG WHERE BRNCH = :b AND BAG_CD = :c', {
+        b: brnch,
+        c: Number(body.bagCode),
+      });
+      if (b?.ACTIVE === 'N') problems.push({ path: 'bagCode', message: 'Bag is inactive' });
+    }
   }
   if (body.bagColour !== null && body.bagColour !== undefined) {
     if (!(await refExists(tx, MASTERS['bag-colours'], brnch, body.bagColour)))
@@ -113,7 +127,7 @@ export async function updateSrf(tx, actor, brnch, srfNo, rowVer, input) {
   if (before.status !== 'DRAFT')
     throw Errors.invalidState(`SRF ${srfNo} is ${before.status}; only a DRAFT can be edited`);
   if (before.rowVer !== rowVer) throw Errors.versionConflict();
-  const c = await checkRefs(tx, brnch, input);
+  const c = await checkRefs(tx, brnch, input, before);
   const body = {
     ...withTaxDefaults(input, c),
     contractValidTo: await validTo(tx, brnch, input.srfDate),
@@ -139,7 +153,7 @@ export async function submitSrf(tx, actor, brnch, srfNo, rowVer) {
   assertState(srf, 'SUBMITTED');
   if (srf.ocNo) throw Errors.invalidState(`SRF ${srfNo} already has OC ${srf.ocNo}`);
   // re-check what may have changed since the draft was saved
-  await checkRefs(tx, brnch, srf);
+  await checkRefs(tx, brnch, srf, srf);
   const problems = srfProblems(srf);
   if (problems.length)
     throw Errors.validation(

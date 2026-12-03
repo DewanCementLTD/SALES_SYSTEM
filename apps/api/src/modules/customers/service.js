@@ -134,7 +134,10 @@ export async function createCustomer(tx, actor, brnch, body) {
       code,
       zone,
       territory: parsed.territory.padStart(2, '0'),
-      area: parsed.area.padStart(2, '0'),
+      // CUSTOMER_INFO.AREA_CODE is a legacy VARCHAR2(2) (Hattar areas 01..28); Karachi areas have
+      // three digits (e.g. 103 Upper Sindh) and are kept in GEO_CODE only, as in the legacy rows
+      // (Karachi AREA_CODE is empty). Fix of the 3 Dec 2026 500 (ORA-12899).
+      area: parsed.area.length <= 2 ? parsed.area.padStart(2, '0') : null,
       geoCode,
       values,
     },

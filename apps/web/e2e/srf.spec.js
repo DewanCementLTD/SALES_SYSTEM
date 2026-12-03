@@ -24,6 +24,8 @@ test('P2-01: new SRF → save draft → submit creates the draft OC', async ({ p
   await page.goto('/orders/srf');
   await expect(page.getByRole('heading', { level: 1, name: 'Sales Request Forms' })).toBeVisible();
   await page.getByRole('link', { name: 'New SRF' }).click();
+  // the number the save will take is shown (feedback 4 Dec 2026)
+  await expect(page.locator('input[value$="(expected)"]')).toHaveValue(/^\d+ \(expected\)$/);
 
   await page.getByRole('combobox', { name: 'Customer', exact: true }).click();
   await page.getByRole('combobox', { name: 'Search customers' }).fill('912-351');
@@ -31,6 +33,8 @@ test('P2-01: new SRF → save draft → submit creates the draft OC', async ({ p
     .getByRole('option', { name: /912-351/ })
     .first()
     .click();
+  // customer's zone shown as on the legacy SRF
+  await expect(page.getByLabel('Zone', { exact: true })).not.toHaveValue('From the customer');
   await choose(page, 'Product', /^OPC ·/);
   await choose(page, 'Destination city', /MRMOSDDU03/);
   await page.getByLabel('Quantity in tons').fill('35');

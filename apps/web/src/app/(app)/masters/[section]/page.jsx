@@ -9,6 +9,7 @@ import { useParams } from 'next/navigation';
 import PlannedPage from '@/app/(app)/[...slug]/page';
 import { PageHeader, Section } from '@/components/common/page';
 import { MasterTable } from '@/components/masters/master-table';
+import { ProductActive } from '@/components/masters/product-active';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { MASTER_SECTIONS } from '@/lib/masters-sections';
 
@@ -27,6 +28,11 @@ export default function MasterSectionPage() {
         subtitle="Masters are per branch. Records are deactivated, never deleted."
         crumbs={[{ label: 'Masters' }, { label: conf.title }]}
       />
+      {section === 'products' && (
+        <Section title="Product codes (active / inactive)" className="mb-4">
+          <ProductActive />
+        </Section>
+      )}
       <Section>
         {conf.tabs.length === 1 ? (
           <MasterTable def={MASTERS[current]} />
