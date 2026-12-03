@@ -33,6 +33,9 @@ test('P2-04: enter a BRV; the maker cannot verify it; it waits in the queue', as
   await page.getByLabel('Cheque / reference #').fill('IBFT-E2E-1');
   await choose(page, 'Deposited in (company account)', /^HBL ·/);
   await page.getByLabel('Amount (PKR)').fill('250000');
+  // new BRV defaults (feedback 3 Dec 2026)
+  await expect(page.getByRole('combobox', { name: 'Location' })).toContainText('Local');
+  await expect(page.getByRole('combobox', { name: 'Fund from' })).toContainText('Other Account');
   await page.screenshot({ path: `${SHOTS}/23-brv-new.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save BRV' }).click();
 

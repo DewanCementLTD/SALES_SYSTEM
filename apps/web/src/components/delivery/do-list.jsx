@@ -1,16 +1,20 @@
 'use client';
 
 // DO lists (PRD 4.8): all DOs and the outstanding view (R10 live: open DOs with remaining qty).
+// With a customer picked, DOs can be ticked and printed together in one PDF (feedback 3 Dec 2026).
 import { DO_STATUS } from '@dcl/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { Loader2, Printer, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
+import { CustomerPicker } from '@/components/customers/customer-picker';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -21,7 +25,9 @@ import {
 } from '@/components/ui/select';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
+import { printNewAndOpen } from '@/lib/print';
 import { qk } from '@/lib/query-keys';
+import { useSession } from '@/lib/session';
 
 export const DO_TONE = {
   ISSUED: 'info',
@@ -38,11 +44,17 @@ export function DoList({ title, subtitle, crumb, icon, outstanding }) {
   const [f, setF] = useQueryStates({
     q: parseAsString.withDefault(''),
     status: parseAsString.withDefault('all'),
+    customer: parseAsString.withDefault(''),
     page: parseAsInteger.withDefault(1),
   });
+  const s = useSession();
   const [q, setQ] = useState(f.q);
+  const [customer, setCustomer] = useState(f.customer ? { customerCode: f.customer } : null);
+  const [picked, setPicked] = useState(() => new Set());
+  const [printing, setPrinting] = useState(false);
   const params = {
     q: f.q || undefined,
+    customer: f.customer || undefined,
     status: f.status === 'all' ? undefined : f.status,
     outstanding: outstanding ? 'true' : undefined,
     page: f.page,
@@ -53,7 +65,60 @@ export function DoList({ title, subtitle, crumb, icon, outstanding }) {
     queryFn: () => api(`/do${qs(params)}`),
     placeholderData: (p) => p,
   });
+  const rowsOnPage = list.data?.items ?? [];
+  const keyOf = (r) => `${r.doType}|${r.doNo}`;
+  const canBatch = !!f.customer && s.can('do.print');
+  const toggle = (k, on) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (on) n.add(k);
+      else n.delete(k);
+      return n;
+    });
+  const allOnPage = rowsOnPage.length > 0 && rowsOnPage.every((r) => picked.has(keyOf(r)));
+  const printPicked = async () => {
+    setPrinting(true);
+    try {
+      await printNewAndOpen({
+        path: '/do/print-batch',
+        body: {
+          customerCode: f.customer,
+          dos: [...picked].map((k) => {
+            const [doType, doNo] = k.split('|');
+            return { doType, doNo };
+          }),
+        },
+        entity: 'DELIVERY_ORDER',
+        label: `${picked.size} DO`,
+      });
+    } catch (e) {
+      toast.error(e?.detail ?? e?.message ?? 'Print failed');
+    } finally {
+      setPrinting(false);
+    }
+  };
+  const pickColumn = {
+    id: 'pick',
+    header: () => (
+      <Checkbox
+        aria-label="Select all DOs on this page"
+        checked={allOnPage}
+        onCheckedChange={(v) => rowsOnPage.forEach((r) => toggle(keyOf(r), !!v))}
+      />
+    ),
+    cell: ({ row }) => (
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+      <span onClick={(e) => e.stopPropagation()}>
+        <Checkbox
+          aria-label={`Select DO ${row.original.doNo}`}
+          checked={picked.has(keyOf(row.original))}
+          onCheckedChange={(v) => toggle(keyOf(row.original), !!v)}
+        />
+      </span>
+    ),
+  };
   const columns = [
+    ...(canBatch ? [pickColumn] : []),
     {
       id: 'no',
       header: 'DO #',
@@ -133,6 +198,20 @@ export function DoList({ title, subtitle, crumb, icon, outstanding }) {
               onChange={(e) => setQ(e.target.value)}
             />
           </div>
+          <div className="w-80">
+            <CustomerPicker
+              label="Filter by customer"
+              brnch={s.branch}
+              value={customer}
+              placeholder="All customers"
+              clearLabel="All customers"
+              onChange={(c) => {
+                setCustomer(c);
+                setPicked(new Set());
+                setF({ customer: c?.customerCode ?? '', page: 1 });
+              }}
+            />
+          </div>
           {!outstanding && (
             <Select value={f.status} onValueChange={(v) => setF({ status: v, page: 1 })}>
               <SelectTrigger className="w-48" aria-label="Status">
@@ -151,7 +230,27 @@ export function DoList({ title, subtitle, crumb, icon, outstanding }) {
           <Button type="submit" variant="outline">
             Search
           </Button>
+          {canBatch && (
+            <Button
+              type="button"
+              className="ml-auto"
+              disabled={picked.size === 0 || printing}
+              onClick={printPicked}
+            >
+              {printing ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Printer className="size-4" />
+              )}
+              Print selected ({picked.size})
+            </Button>
+          )}
         </form>
+        {canBatch && (
+          <p className="mb-2 text-xs text-muted-foreground">
+            Tick the DOs to print; they come in one PDF, one DO per page (max 50).
+          </p>
+        )}
         <ProblemAlert error={list.error} className="mb-3" />
         <DataTable
           columns={columns}

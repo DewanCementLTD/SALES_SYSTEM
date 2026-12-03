@@ -17,6 +17,12 @@ export function doRateOf(d) {
 }
 
 /**
+ * BR-DO-06 (decision 3 Dec 2026): a DO quantity is never edited; a wrong DO is cancelled and a
+ * new one issued. New adjustment advices are refused; legacy advices stay readable.
+ */
+export const DO_ADJUSTMENT_ALLOWED = false;
+
+/**
  * BR-DO-06: what an adjustment to `newQtyTon` changes. Errors (as { ruleId, detail }) when the new
  * quantity is below what was dispatched (BR-DO-04), equal to the current quantity, or the DO has
  * no rate. A reduction to 0 is a cancel (BR-DO-05), not an adjustment.

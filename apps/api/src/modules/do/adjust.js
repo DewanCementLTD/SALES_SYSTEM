@@ -1,3 +1,5 @@
+// Since 3 Dec 2026 new advices are refused (DO_ADJUSTMENT_ALLOWED = false in @dcl/shared): a DO is
+// never edited, only cancelled. Listing and the approval hooks stay for legacy / in-flight advices.
 // DO quantity adjustment advice (BUSINESS_RULES BR-DO-06, §13; TASKS P2-06). A request writes a
 // DO_ADJUSTMENT advice (number from the DOA counter, QUANTITY/AMOUNT = signed difference, as the
 // legacy rows) and goes to the DO_ADJUST approval rule; when approved (or straight away when no
@@ -5,7 +7,15 @@
 // is no longer valid) and the difference is posted to the DO ledger (DOA, Dr increase / Cr
 // reduction). An increase needs the available balance (BR-BAL-02, customer locked) — a default to
 // confirm with Finance. One pending advice per DO.
-import { businessDate, dec, doAdjustment, fiscalYearOf, narration, tonsToBags } from '@dcl/shared';
+import {
+  DO_ADJUSTMENT_ALLOWED,
+  businessDate,
+  dec,
+  doAdjustment,
+  fiscalYearOf,
+  narration,
+  tonsToBags,
+} from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
 import { paginate } from '../../lib/oracle/paginate.js';
@@ -195,6 +205,11 @@ async function applyAdvice(tx, actor, advice) {
  * rule is active, applies it at once.
  */
 export async function requestAdjust(tx, actor, brnch, doType, doNo, rowVer, { qtyTon, reason }) {
+  if (!DO_ADJUSTMENT_ALLOWED)
+    throw Errors.rule(
+      'BR-DO-06',
+      'A DO quantity cannot be changed. Cancel the DO and issue a new one from the order confirmation.',
+    );
   const d = await getDo(tx, brnch, doType, doNo, { forUpdate: true });
   if (d.rowVer !== rowVer) throw Errors.versionConflict();
   const calc = await checked(tx, actor, d, qtyTon);

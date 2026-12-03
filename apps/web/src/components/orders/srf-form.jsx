@@ -30,7 +30,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { ReasonDialog } from '@/components/common/dialogs';
 import { ProblemAlert, Section, StatusBadge } from '@/components/common/page';
@@ -242,6 +242,19 @@ export function SrfForm({
       destinations.push(p);
   }
   const dest = destinations.find((d) => d.geoCode === w.destGeoCode);
+
+  // New SRF defaults (feedback 3 Dec 2026): the only priced destination is picked, and the mode
+  // of transport starts on TRUCK (code 003 in Karachi, 001 in Hattar, so matched by name).
+  const onlyDest = !srf && !otherCity && destinations.length === 1 ? destinations[0].geoCode : '';
+  useEffect(() => {
+    if (onlyDest && !getValues('destGeoCode')) setValue('destGeoCode', onlyDest);
+  }, [onlyDest, getValues, setValue]);
+  const truck = (lookups.data?.['transport-modes'] ?? []).find(
+    (m) => m.active !== false && String(m.label).trim().toUpperCase() === 'TRUCK',
+  )?.value;
+  useEffect(() => {
+    if (!srf && truck && !getValues('modeOfTransport')) setValue('modeOfTransport', String(truck));
+  }, [srf, truck, getValues, setValue]);
 
   const total = (w.schedule ?? []).reduce((s, l) => {
     try {

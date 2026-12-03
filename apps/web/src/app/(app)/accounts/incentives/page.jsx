@@ -12,6 +12,7 @@ import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
+import { CustomerPicker } from '@/components/customers/customer-picker';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import {
@@ -99,6 +100,7 @@ function NewSchemeDialog({ open, onOpenChange }) {
     customerTo: '',
     remarks: '',
   });
+  const [range, setRange] = useState({ from: null, to: null });
   const [products, setProducts] = useState([{ productCode: '', rate: '' }]);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState(null);
@@ -171,13 +173,31 @@ function NewSchemeDialog({ open, onOpenChange }) {
                 {err('dateTo')}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="is-customerFrom">First customer code</Label>
-                <Input className="font-mono" maxLength={11} {...field('customerFrom')} />
+                <Label htmlFor="is-customerFrom">First customer</Label>
+                <CustomerPicker
+                  id="is-customerFrom"
+                  label="First customer"
+                  brnch={s.branch}
+                  value={range.from}
+                  onChange={(c) => {
+                    setRange((r) => ({ ...r, from: c }));
+                    setV((x) => ({ ...x, customerFrom: c.customerCode }));
+                  }}
+                />
                 {err('customerFrom')}
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="is-customerTo">Last customer code</Label>
-                <Input className="font-mono" maxLength={11} {...field('customerTo')} />
+                <Label htmlFor="is-customerTo">Last customer</Label>
+                <CustomerPicker
+                  id="is-customerTo"
+                  label="Last customer"
+                  brnch={s.branch}
+                  value={range.to}
+                  onChange={(c) => {
+                    setRange((r) => ({ ...r, to: c }));
+                    setV((x) => ({ ...x, customerTo: c.customerCode }));
+                  }}
+                />
                 {err('customerTo')}
               </div>
               <div className="space-y-1.5 sm:col-span-2">

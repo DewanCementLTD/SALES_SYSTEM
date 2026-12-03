@@ -98,13 +98,14 @@ describe('Delivery Order print (BR-DO-03, BR-QR-01)', () => {
       { brnch: 1, do: doc, terms: [] },
       { runAt, qrSecret },
     );
-    expect(out.html).toContain('No. 22702003944.1');
+    expect(out.html).toContain('Delivery Order 22702003944.1');
+    expect(out.html).toContain('Customer Copy');
     expect(out.html).toContain('Terms text not set up');
     await expect(verifyQr(out.qrPayload, qrSecret)).resolves.toMatchObject({
       ok: true,
       doc: { docType: 'DO', brnch: 1, docNo: 'OS-22702003944', ver: 1 },
     });
-    expect(out.html).not.toContain('class="watermark"');
+    expect(out.html).not.toContain('class="stamp"');
   });
   it('BR-DO-03: a cancelled DO prints with the CANCELLED watermark', async () => {
     const out = await renderTemplate(
@@ -112,8 +113,22 @@ describe('Delivery Order print (BR-DO-03, BR-QR-01)', () => {
       { brnch: 1, do: { ...doc, status: 'CANCELLED' }, terms: ['Lift within 48 hours.'] },
       { runAt, qrSecret },
     );
-    expect(out.html).toContain('class="watermark"><span>CANCELLED');
-    expect(out.html).toContain('Lift within 48 hours.');
+    expect(out.html).toContain('class="stamp"><span>CANCELLED');
+    expect(out.html).toContain('1. Lift within 48 hours.');
+  });
+  it('several DOs of one customer print one per page (feedback 3 Dec 2026)', async () => {
+    const out = await renderTemplate(
+      'delivery-orders',
+      {
+        brnch: 1,
+        dos: [doc, { ...doc, doNo: '22702003945', bagName: 'P.P.BAG', salesTaxType: 'R' }],
+        terms: ['Lift within 48 hours.'],
+      },
+      { runAt, qrSecret },
+    );
+    expect(out.html.match(/class="sheet"/g)).toHaveLength(2);
+    expect(out.html).toContain('22702003945');
+    expect(out.html).toContain('REGISTERED');
   });
 });
 

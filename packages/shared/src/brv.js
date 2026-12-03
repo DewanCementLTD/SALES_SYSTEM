@@ -19,6 +19,14 @@ export const VERIFY_METHODS = Object.freeze({
 
 /** Legacy fund-from values seen in CASH_CHEQUE_RECEIPTS.FUND_FROM. */
 export const FUND_FROM = Object.freeze(['Business Account', 'Other Account']);
+/** Default fund-from on a new BRV (feedback 3 Dec 2026). */
+export const DEFAULT_FUND_FROM = 'Other Account';
+
+/**
+ * BRV location (CASH_CHEQUE_RECEIPTS.CITY): Local or Offstation, Local by default (feedback
+ * 3 Dec 2026). Older rows hold a city name; those are shown as they are.
+ */
+export const BRV_LOCATIONS = Object.freeze(['Local', 'Offstation']);
 
 /** Legacy RETURN_CD for a status (kept in sync, SCHEMA §3). */
 export const BRV_RETURN_CD = Object.freeze({

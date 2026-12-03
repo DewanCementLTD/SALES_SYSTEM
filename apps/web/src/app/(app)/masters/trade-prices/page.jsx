@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { History, Loader2, Plus, Search, Tag } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { CustomerPicker } from '@/components/customers/customer-picker';
 import { GeoPicker } from '@/components/customers/geo-picker';
 import { DataTable } from '@/components/common/data-table';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
@@ -20,8 +21,16 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR } from '@/lib/format';
+import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
 import { TradePriceImport } from '@/components/pricing/trade-price-import';
 
@@ -97,7 +106,12 @@ function HistoryDialog({ tp, onClose }) {
   );
 }
 
-function NewPrice({ onDone }) {
+function NewPrice({ brnch, onDone }) {
+  const [customer, setCustomer] = useState(null);
+  const products = useQuery({
+    queryKey: qk.lookups(brnch, 'product-codes'),
+    queryFn: () => api(`/lookups?types=product-codes&brnch=${brnch}`),
+  });
   const [v, setV] = useState({
     customerCode: '',
     productCode: '',
@@ -141,18 +155,34 @@ function NewPrice({ onDone }) {
     >
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="space-y-1.5">
-          <Label htmlFor="tp-cust">Customer code</Label>
-          <Input id="tp-cust" value={v.customerCode} onChange={set('customerCode')} />
+          <Label htmlFor="tp-cust">Customer</Label>
+          {/* picked from the customer master only (feedback 3 Dec 2026) */}
+          <CustomerPicker
+            id="tp-cust"
+            brnch={brnch}
+            value={customer}
+            onChange={(c) => {
+              setCustomer(c);
+              setV({ ...v, customerCode: c.customerCode });
+            }}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tp-prod">Product</Label>
-          <Input
-            id="tp-prod"
-            className="uppercase"
-            maxLength={4}
-            value={v.productCode}
-            onChange={set('productCode')}
-          />
+          <Select value={v.productCode} onValueChange={set('productCode')}>
+            <SelectTrigger id="tp-prod" className="w-full">
+              <SelectValue placeholder="Choose" />
+            </SelectTrigger>
+            <SelectContent>
+              {(products.data?.['product-codes'] ?? [])
+                .filter((p) => p.active)
+                .map((p) => (
+                  <SelectItem key={p.value} value={p.value}>
+                    {p.value} · {p.label}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="tp-date">Effective from</Label>
@@ -258,6 +288,7 @@ export default function TradePricesPage() {
         {adding && (
           <div className="mb-4">
             <NewPrice
+              brnch={s.branch}
               onDone={() => {
                 setAdding(false);
                 refresh();

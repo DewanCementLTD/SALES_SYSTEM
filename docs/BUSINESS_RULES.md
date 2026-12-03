@@ -144,15 +144,15 @@ Example (test fixture): qty 35.000 t; retail value excl. 757,898.31; FED 140,000
 
 ## 9. Delivery Order (BR-DO)
 
-| ID       | Rule                                                                                                                                                           |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BR-DO-01 | Created only by OC confirmation, one per OC schedule line. Fields per requirements spec section 8.                                                             |
-| BR-DO-02 | **No expiry** (decision 19 Nov). Rate lock BR-PRC-07 still applies.                                                                                            |
-| BR-DO-03 | DO PDF carries a **signed QR** (section 10) and the DO-number barcode; sent to the dealer (BR-NTF). Reprint of a cancelled DO shows a **CANCELLED** watermark. |
-| BR-DO-04 | Partial dispatch allowed; over-dispatch blocked except within weight tolerance (BR-WGT-05). DO becomes DISPATCHED when remaining ≤ 0.                          |
-| BR-DO-05 | Cancel any time before fully dispatched; undispatched value returns to balance; reason + permission `do.cancel` (+ approval rule `DO_CANCEL` if configured).   |
-| BR-DO-06 | DO quantity adjustment uses `DO_ADJUSTMENT` (advice) with approval; never edits the DO row in place without audit.                                             |
-| BR-DO-07 | ON_HOLD DOs (BR-PRC-08) cannot be dispatched until released.                                                                                                   |
+| ID       | Rule                                                                                                                                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BR-DO-01 | Created only by OC confirmation, one per OC schedule line. Fields per requirements spec section 8.                                                                                                                 |
+| BR-DO-02 | **No expiry** (decision 19 Nov). Rate lock BR-PRC-07 still applies.                                                                                                                                                |
+| BR-DO-03 | DO PDF carries a **signed QR** (section 10) and the DO-number barcode; sent to the dealer (BR-NTF). Reprint of a cancelled DO shows a **CANCELLED** watermark.                                                     |
+| BR-DO-04 | Partial dispatch allowed; over-dispatch blocked except within weight tolerance (BR-WGT-05). DO becomes DISPATCHED when remaining ≤ 0.                                                                              |
+| BR-DO-05 | Cancel any time before fully dispatched; undispatched value returns to balance; reason + permission `do.cancel` (+ approval rule `DO_CANCEL` if configured).                                                       |
+| BR-DO-06 | A DO quantity is never edited (decision 3 Dec 2026): a wrong DO is cancelled (BR-DO-05) and a new one issued from the OC. `POST …/adjust` is refused (422 BR-DO-06); legacy `DO_ADJUSTMENT` advices stay readable. |
+| BR-DO-07 | ON_HOLD DOs (BR-PRC-08) cannot be dispatched until released.                                                                                                                                                       |
 
 ## 10. QR codes (BR-QR)
 

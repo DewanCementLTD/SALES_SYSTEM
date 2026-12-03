@@ -173,7 +173,7 @@ export default async function doRoutes(app) {
     'adjust',
     P.do.adjust,
     zDoAdjust,
-    'Quantity adjustment advice (BR-DO-06): DO_ADJUSTMENT row → DO_ADJUST approval; applied when approved (DO ledger Dr/Cr difference)',
+    'Quantity adjustment advice: refused (BR-DO-06, 3 Dec 2026: a DO is never edited, only cancelled). Kept so an old client gets a clear 422',
     (tx, a, b, t, n, r) => adjust.requestAdjust(tx, a, b, t, n, ifMatch(r), r.body),
     z.object({ advice: zAdvice, requestId: z.number().nullable(), do: zDo }),
   );
@@ -282,6 +282,52 @@ export default async function doRoutes(app) {
             entity: 'DELIVERY_ORDER',
             entityKey,
             fileName: `do-${doNo}.pdf`,
+            data,
+          },
+          now,
+        });
+      }, request.txOpts('do.print'));
+      return reply.status(202).send({ outboxId: res.outboxId, entityKey });
+    },
+  );
+
+  // Several DOs of one customer in one PDF, one DO per page (feedback 3 Dec 2026).
+  app.post(
+    '/do/print-batch',
+    {
+      config: { permission: P.do.print },
+      schema: {
+        tags,
+        summary:
+          'Queue one PDF with several DOs of one customer (current branch, max 50); file in GET /files?entity=DELIVERY_ORDER&key={entityKey}',
+        body: z.object({
+          customerCode: z.string().trim().min(1).max(11),
+          dos: z
+            .array(z.object({ doType: zParams.shape.doType, doNo: zParams.shape.doNo }))
+            .min(1)
+            .max(50),
+        }),
+        response: { 202: z.object({ outboxId: z.number(), entityKey: z.string() }) },
+      },
+    },
+    async (request, reply) => {
+      const brnch = request.session.brnch;
+      const now = app.clock.now();
+      const entityKey = `${brnch}|${request.body.customerCode}|BATCH-${now.getTime()}`;
+      const res = await app.db.withTx(async (tx) => {
+        const data = await svc.printBatchData(tx, brnch, request.body);
+        return enqueue(tx, {
+          brnch,
+          eventType: 'PDF_RENDER',
+          aggregateType: 'DELIVERY_ORDER',
+          aggregateKey: entityKey,
+          channel: 'JOB',
+          dedupKey: `PDF_RENDER|DO|${entityKey}`,
+          payload: {
+            template: 'delivery-orders',
+            entity: 'DELIVERY_ORDER',
+            entityKey,
+            fileName: `dos-${request.body.customerCode}-${data.dos.length}.pdf`,
             data,
           },
           now,

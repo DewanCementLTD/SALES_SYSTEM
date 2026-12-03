@@ -19,9 +19,20 @@ import { cn } from '@/lib/utils';
 
 /**
  * @param {{ brnch: number, value?: { customerCode: string, customerName?: string } | null,
- *   onChange: (c: any) => void, id?: string, label?: string, className?: string }} props
+ *   onChange: (c: any) => void, id?: string, label?: string, className?: string,
+ *   clearLabel?: string, placeholder?: string }} props
+ *   clearLabel: when set, the list starts with this choice and picking it calls onChange(null)
  */
-export function CustomerPicker({ brnch, value, onChange, id, label = 'Customer', className }) {
+export function CustomerPicker({
+  brnch,
+  value,
+  onChange,
+  id,
+  label = 'Customer',
+  className,
+  clearLabel,
+  placeholder = 'Search customer…',
+}) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const params = { brnch, q: q || undefined, pageSize: 20 };
@@ -50,7 +61,7 @@ export function CustomerPicker({ brnch, value, onChange, id, label = 'Customer',
                 {value.customerName ? ` · ${value.customerName}` : ''}
               </>
             ) : (
-              <span className="text-muted-foreground">Search customer…</span>
+              <span className="text-muted-foreground">{placeholder}</span>
             )}
           </span>
           <ChevronsUpDown className="size-4 opacity-50" />
@@ -66,6 +77,17 @@ export function CustomerPicker({ brnch, value, onChange, id, label = 'Customer',
           />
           <CommandList>
             <CommandEmpty>{list.isFetching ? 'Searching…' : 'No customer found.'}</CommandEmpty>
+            {clearLabel && value && (
+              <CommandItem
+                value="__clear"
+                onSelect={() => {
+                  onChange(null);
+                  setOpen(false);
+                }}
+              >
+                <span className="text-muted-foreground">{clearLabel}</span>
+              </CommandItem>
+            )}
             {(list.data?.items ?? []).map((c) => (
               <CommandItem
                 key={c.customerCode}

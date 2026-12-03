@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
 import { useState } from 'react';
 import { DataTable } from '@/components/common/data-table';
+import { CustomerPicker } from '@/components/customers/customer-picker';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { PERMIT_TONE } from '@/components/permits/permit-form';
 import { Button } from '@/components/ui/button';
@@ -34,11 +35,14 @@ export function PermitList({ title, subtitle, crumb, icon, statuses, showNew }) 
   const [f, setF] = useQueryStates({
     q: parseAsString.withDefault(''),
     status: parseAsString.withDefault(statuses?.[0] ?? 'all'),
+    customer: parseAsString.withDefault(''),
     page: parseAsInteger.withDefault(1),
   });
   const [q, setQ] = useState(f.q);
+  const [customer, setCustomer] = useState(f.customer ? { customerCode: f.customer } : null);
   const params = {
     q: f.q || undefined,
+    customer: f.customer || undefined,
     status: f.status === 'all' ? undefined : f.status,
     page: f.page,
     pageSize: 50,
@@ -129,6 +133,19 @@ export function PermitList({ title, subtitle, crumb, icon, statuses, showNew }) 
               className="pl-8"
               value={q}
               onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <div className="w-80">
+            <CustomerPicker
+              label="Filter by customer"
+              brnch={s.branch}
+              value={customer}
+              placeholder="All customers"
+              clearLabel="All customers"
+              onChange={(c) => {
+                setCustomer(c);
+                setF({ customer: c?.customerCode ?? '', page: 1 });
+              }}
             />
           </div>
           <Select value={f.status} onValueChange={(v) => setF({ status: v, page: 1 })}>

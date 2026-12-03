@@ -6,7 +6,7 @@ import { html, raw } from './html.js';
 import brvReceipt from './brv-receipt.js';
 import contractReview from './contract-review.js';
 import deliveryChallan from './delivery-challan.js';
-import deliveryOrder from './delivery-order.js';
+import deliveryOrder, { deliveryOrders } from './delivery-order.js';
 import orderConfirmation from './order-confirmation.js';
 import permit from './permit.js';
 import report from './report.js';
@@ -78,6 +78,7 @@ export const TEMPLATES = {
   'contract-review': contractReview,
   'brv-receipt': brvReceipt,
   'delivery-order': deliveryOrder,
+  'delivery-orders': deliveryOrders,
   'delivery-challan': deliveryChallan,
   'sales-invoice': salesInvoice,
   'order-confirmation': orderConfirmation,

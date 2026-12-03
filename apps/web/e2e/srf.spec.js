@@ -35,7 +35,10 @@ test('P2-01: new SRF → save draft → submit creates the draft OC', async ({ p
   await choose(page, 'Destination city', /MRMOSDDU03/);
   await page.getByLabel('Quantity in tons').fill('35');
   await expect(page.getByLabel('Quantity in bags')).toHaveValue('700');
-  await choose(page, 'Mode of transport', /^003 ·/);
+  // a new SRF starts on TRUCK (feedback 3 Dec 2026; 003 in Karachi)
+  await expect(page.getByRole('combobox', { name: 'Mode of transport' })).toContainText(
+    '003 · TRUCK',
+  );
 
   // schedule must add up (BR-SRF-02)
   await page.getByLabel('Schedule quantity 1').fill('20');

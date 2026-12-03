@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
+import { CustomerPicker } from '@/components/customers/customer-picker';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,6 +36,7 @@ export default function RepricingPage() {
     newRate: '',
     effectiveFrom: businessDate(new Date()),
   });
+  const [customer, setCustomer] = useState(null);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -160,11 +162,18 @@ export default function RepricingPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="rp-cust">Customer code (optional)</Label>
-            <Input
+            <Label htmlFor="rp-cust">Customer (optional)</Label>
+            <CustomerPicker
               id="rp-cust"
-              value={form.customerCode}
-              onChange={(e) => setForm({ ...form, customerCode: e.target.value })}
+              label="Customer (optional)"
+              brnch={s.branch}
+              value={customer}
+              placeholder="All customers"
+              clearLabel="All customers"
+              onChange={(c) => {
+                setCustomer(c);
+                setForm({ ...form, customerCode: c?.customerCode ?? '' });
+              }}
             />
           </div>
           <div className="space-y-1.5">

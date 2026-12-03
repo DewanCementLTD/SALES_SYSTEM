@@ -2,7 +2,14 @@
 
 // BRV entry + bank verification panel (PRD 4.6, mockup page 4 layout; rules win: manual
 // verification by another user, BR-BRV-03; only verified BRVs count toward balance, BR-BRV-04).
-import { FUND_FROM, VERIFY_METHODS, businessDate, zBrvBody } from '@dcl/shared';
+import {
+  BRV_LOCATIONS,
+  DEFAULT_FUND_FROM,
+  FUND_FROM,
+  VERIFY_METHODS,
+  businessDate,
+  zBrvBody,
+} from '@dcl/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -74,8 +81,15 @@ const FIELDS = [
   'remarks',
 ];
 
+// a new BRV starts with today, Other Account and Local (feedback 3 Dec 2026)
+const NEW_DEFAULTS = { fundFrom: DEFAULT_FUND_FROM, city: BRV_LOCATIONS[0] };
 const toForm = (brv, today) =>
-  Object.fromEntries(FIELDS.map((k) => [k, brv ? (brv[k] ?? '') : k === 'brvDate' ? today : '']));
+  Object.fromEntries(
+    FIELDS.map((k) => [
+      k,
+      brv ? (brv[k] ?? '') : k === 'brvDate' ? today : (NEW_DEFAULTS[k] ?? ''),
+    ]),
+  );
 const toBody = (v) =>
   Object.fromEntries(FIELDS.map((k) => [k, v[k] === '' || v[k] === undefined ? null : v[k]]));
 
@@ -435,8 +449,28 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
             <Field label="Depositor" htmlFor="depositor">
               <Input id="depositor" {...register('depositor')} />
             </Field>
-            <Field label="Location (city)" htmlFor="city">
-              <Input id="city" {...register('city')} />
+            <Field label="Location" htmlFor="city">
+              <Controller
+                control={control}
+                name="city"
+                render={({ field }) => (
+                  <Select value={field.value || ''} onValueChange={field.onChange} disabled={ro}>
+                    <SelectTrigger id="city" className="w-full">
+                      <SelectValue placeholder="Location" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {field.value && !BRV_LOCATIONS.includes(field.value) && (
+                        <SelectItem value={field.value}>{field.value}</SelectItem>
+                      )}
+                      {BRV_LOCATIONS.map((l) => (
+                        <SelectItem key={l} value={l}>
+                          {l}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
             </Field>
             <Field label="Transporter" htmlFor="transporter">
               <Input id="transporter" {...register('transporter')} />

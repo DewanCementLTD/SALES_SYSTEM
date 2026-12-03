@@ -332,7 +332,56 @@ export async function sendDo(tx, actor, brnch, doType, doNo, channels) {
 }
 
 /** Print data (BR-DO-03): DO, terms from PRINT_TEXT (DO_TERMS), preparer. */
+/**
+ * What the legacy DO print shows beyond the DO row (REQUIREMENTS_SPEC 8): bag and registered
+ * status from the SRF, mode of delivery, and the name of the user who issued the DO.
+ */
+async function printExtras(tx, d) {
+  const r = await tx.one(
+    `SELECT (SELECT MIN(b.BAG_DESC) FROM BAG b WHERE b.BRNCH = s.BRNCH AND b.BAG_CD = s.BAG_CD) AS BAG_NAME,
+       (SELECT MIN(m.MODE_NAME) FROM MODE_OF_TRANSPORT m
+         WHERE m.BRNCH = s.BRNCH AND m.MODE_CODE = s.MODE_OF_TRANSP) AS MODE_NAME,
+       s.SALES_TAX_TYPE, s.SPECIAL_INST
+     FROM SALES_REQUEST_MASTER s WHERE s.BRNCH = :b AND s.SRF_NO = :s`,
+    { b: d.brnch, s: d.srfNo ?? -1 },
+  );
+  const u = d.createdBy
+    ? await tx.one(
+        `SELECT NVL((SELECT MIN(FULL_NAME) FROM APP_USER WHERE UPPER(USRID) = UPPER(:u)),
+           (SELECT MIN(DESCR) FROM SEC_USERNAME WHERE BRNCH = :b AND USRID = :u)) AS NAME FROM DUAL`,
+        { u: d.createdBy, b: d.brnch },
+      )
+    : null;
+  return {
+    bagName: r?.BAG_NAME ?? null,
+    transportMode: r?.MODE_NAME ?? null,
+    salesTaxType: r?.SALES_TAX_TYPE ?? null,
+    specialInstructions: r?.SPECIAL_INST ?? null,
+    preparedBy: u?.NAME ?? d.createdBy ?? null,
+  };
+}
+
 export async function printData(tx, brnch, doType, doNo) {
   const d = await getDo(tx, brnch, doType, doNo);
-  return { brnch, do: d, terms: await printTexts(tx, brnch, 'DO_TERMS') };
+  return {
+    brnch,
+    do: { ...d, ...(await printExtras(tx, d)) },
+    terms: await printTexts(tx, brnch, 'DO_TERMS'),
+  };
+}
+
+/**
+ * Several DOs of one customer in one print (feedback 3 Dec 2026). Every DO must be of the branch
+ * and the customer; the order of the request is kept.
+ * @param {{ customerCode: string, dos: { doType: string, doNo: string }[] }} body
+ */
+export async function printBatchData(tx, brnch, { customerCode, dos }) {
+  const out = [];
+  for (const k of dos) {
+    const d = await getDo(tx, brnch, k.doType, k.doNo);
+    if (d.customerCode !== customerCode)
+      throw Errors.validation(`DO ${k.doNo} is not of customer ${customerCode}`);
+    out.push({ ...d, ...(await printExtras(tx, d)) });
+  }
+  return { brnch, dos: out, terms: await printTexts(tx, brnch, 'DO_TERMS') };
 }

@@ -66,6 +66,8 @@ test('P4-02: balance transfer A → B saved as a draft credit note to B', async 
       .getByRole('option', { name: new RegExp(code) })
       .first()
       .click();
+    // wait for the list to close before the next picker opens
+    await expect(page.getByRole('combobox', { name: 'Search customers' })).toHaveCount(0);
   }
   await dlg.getByLabel('Amount (PKR)').fill('50000');
   await dlg.getByLabel('Particular').fill('Advance of sister concern');
@@ -84,8 +86,19 @@ test('P4-03: incentive scheme → preview (no invoices in the sandbox period)', 
   await dlg.getByLabel('Memo #').fill('MKT/INC/E2E');
   await dlg.getByLabel('Period from').fill('2020-01-01');
   await dlg.getByLabel('Period to').fill('2020-01-31');
-  await dlg.getByLabel('First customer code').fill('100-00');
-  await dlg.getByLabel('Last customer code').fill('999-99');
+  for (const [label, code] of [
+    ['First customer', '000-000'],
+    ['Last customer', '999-999'],
+  ]) {
+    await dlg.getByRole('combobox', { name: label }).click();
+    await page.getByRole('combobox', { name: 'Search customers' }).fill(code);
+    await page
+      .getByRole('option', { name: new RegExp(code) })
+      .first()
+      .click();
+    // wait for the list to close before the next picker opens
+    await expect(page.getByRole('combobox', { name: 'Search customers' })).toHaveCount(0);
+  }
   await dlg.getByRole('combobox', { name: 'Product 1' }).click();
   await page.getByRole('option', { name: /^OPC ·/ }).click();
   await dlg.getByLabel('Rate / t').fill('700');

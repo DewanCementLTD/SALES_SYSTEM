@@ -35,7 +35,7 @@ Home (role dashboard)
 Orders        SRF · OC · Re-pricing · Order cancellation
 Payments      BRV · Verification queue · Bounce · BRV cancel
 Permits       Permits · Adjust qty · CFO queue
-Delivery      DOs · Outstanding DOs · DO adjustment
+Delivery      DOs · Outstanding DOs
 Plant         Plant queue · Gate-in · Weighing · DC · Exit · Offline sync
 Accounts      Customer ledger (DO / DC) · Credit/Debit notes · Transfers · Incentive runs · Targets
 Customers     Customers · Approval requests · Credit limits · Security · Blocks
@@ -106,7 +106,7 @@ Each requirement lists the rule IDs it implements. "AC" = acceptance criteria (m
 
 ### 4.8 DO (P2) — BR-DO-_, BR-QR-_
 
-- List with status chips; detail with dispatch history; PDF with QR + barcode; resend to dealer; cancel; adjustment advice.
+- List with status chips and a customer filter; detail with dispatch history; PDF with QR + barcode in the legacy "Customer Copy" layout; several DOs of one customer printed together (one PDF, one DO per page); resend to dealer; cancel. No quantity edit (BR-DO-06, 3 Dec 2026).
 - Outstanding DO view (R10 live).
 - **Re-pricing screen**: select price code/product/region + new effective rate → list open DOs past rate lock with old rate, new rate, shortfall; actions: hold, collect (link BRV), cancel.
 - AC: cancelled DO PDF shows watermark; QR of a cancelled/held DO is rejected at gate.

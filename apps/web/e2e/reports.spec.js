@@ -35,11 +35,23 @@ test('P5-03: R9 customer-wise sales takes a customer range', async ({ page }) =>
   await page.goto('/reports/r9');
   await page.getByLabel('From', { exact: true }).fill('2026-11-01');
   await page.getByLabel('To', { exact: true }).fill('2026-11-30');
-  await page.getByLabel('Customer from').fill('100-00');
-  await page.getByLabel('Customer to').fill('999-99');
+  // customers are picked from the master (feedback 3 Dec 2026)
+  for (const [label, code] of [
+    ['Customer from', '000-000'],
+    ['Customer to', '999-999'],
+  ]) {
+    await page.getByRole('combobox', { name: label }).click();
+    await page.getByRole('combobox', { name: 'Search customers' }).fill(code);
+    await page
+      .getByRole('option', { name: new RegExp(code) })
+      .first()
+      .click();
+    // wait for the list to close before the next picker opens
+    await expect(page.getByRole('combobox', { name: 'Search customers' })).toHaveCount(0);
+  }
   await page.getByRole('button', { name: 'Run' }).click();
   await expect(
-    page.getByRole('heading', { name: /01-11-2026 to 30-11-2026 · customers 100-00 to 999-99/ }),
+    page.getByRole('heading', { name: /01-11-2026 to 30-11-2026 · customers 000-000 to 999-999/ }),
   ).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Avg. price / ton' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/52-report-r9.png` });

@@ -49,18 +49,30 @@ test('P2-09: admin message templates and print texts list the seeded rows', asyn
   await expect(page.getByRole('heading', { level: 1, name: 'Print texts' })).toBeVisible();
 });
 
-test('P2-06: DO adjustment advices list the legacy advice; status tabs filter', async ({
+test('several DOs of one customer: pick the customer, tick DOs, print together', async ({
   page,
 }) => {
   await login(page);
-  await page.goto('/delivery/adjustment');
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'DO adjustment advices' }),
-  ).toBeVisible();
-  // legacy Karachi advice 2160373: DO 22722000041, −70 t / −1,764,000
-  await expect(page.getByRole('cell', { name: '2160373' })).toBeVisible();
-  await expect(page.getByRole('cell', { name: /− 70/ })).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/30-do-adjustments.png` });
-  await page.getByRole('tab', { name: 'Waiting for approval' }).click();
-  await expect(page).toHaveURL(/status=PENDING_APPROVAL/);
+  await page.goto('/delivery/do');
+  await expect(page.getByRole('button', { name: /Print selected/ })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Filter by customer' }).click();
+  await page.getByRole('combobox', { name: 'Search customers' }).fill('199-319');
+  await page
+    .getByRole('option', { name: /199-319/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/customer=199-319/);
+  const print = page.getByRole('button', { name: /Print selected/ });
+  await expect(print).toBeDisabled();
+  await page
+    .getByRole('checkbox', { name: /^Select DO \d+/ })
+    .first()
+    .click();
+  await page
+    .getByRole('checkbox', { name: /^Select DO \d+/ })
+    .nth(1)
+    .click();
+  await expect(print).toHaveText(/Print selected \(2\)/);
+  await expect(print).toBeEnabled();
+  await page.screenshot({ path: `${SHOTS}/27b-do-batch.png` });
 });

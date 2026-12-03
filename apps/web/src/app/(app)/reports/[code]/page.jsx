@@ -172,22 +172,28 @@ export default function ReportPage() {
             <>
               <div className="space-y-1.5">
                 <Label htmlFor="rp-cf">Customer from</Label>
-                <Input
+                <CustomerPicker
                   id="rp-cf"
-                  className="w-32"
-                  placeholder="first"
-                  value={p.customerFrom}
-                  onChange={(e) => setP({ customerFrom: e.target.value })}
+                  label="Customer from"
+                  brnch={s.branch}
+                  className="w-64"
+                  value={p.customerFrom ? { customerCode: p.customerFrom } : null}
+                  placeholder="First customer"
+                  clearLabel="First customer (no limit)"
+                  onChange={(c) => setP({ customerFrom: c?.customerCode ?? '' })}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="rp-ct">Customer to</Label>
-                <Input
+                <CustomerPicker
                   id="rp-ct"
-                  className="w-32"
-                  placeholder="last"
-                  value={p.customerTo}
-                  onChange={(e) => setP({ customerTo: e.target.value })}
+                  label="Customer to"
+                  brnch={s.branch}
+                  className="w-64"
+                  value={p.customerTo ? { customerCode: p.customerTo } : null}
+                  placeholder="Last customer"
+                  clearLabel="Last customer (no limit)"
+                  onChange={(c) => setP({ customerTo: c?.customerCode ?? '' })}
                 />
               </div>
             </>
