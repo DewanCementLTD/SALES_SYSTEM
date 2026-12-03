@@ -314,7 +314,13 @@ export default async function permitRoutes(app) {
       const now = app.clock.now();
       const entityKey = `${brnch}|${permitNo}`;
       const res = await app.db.withTx(async (tx) => {
-        const p = await svc.getPermit(tx, brnch, permitNo);
+        const p0 = await svc.getPermit(tx, brnch, permitNo);
+        const geo = await svc.printGeo(
+          tx,
+          brnch,
+          p0.areas.map((a) => a.areaDoc),
+        );
+        const p = { ...p0, areas: p0.areas.map((a) => ({ ...a, ...geo.get(String(a.areaDoc)) })) };
         const terms = await printTexts(tx, brnch, 'PERMIT_TERMS');
         return enqueue(tx, {
           brnch,

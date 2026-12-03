@@ -1,9 +1,12 @@
 // Contract Review Form (REQUIREMENTS_SPEC 5.1, BR-SRF-07): a print of the SRF, document
-// DCL/MKT/FM/003. Clause texts come from PRINT_TEXT (per branch, edited by admin); the print
-// never invents clause wording: a missing clause is shown as "not set up".
+// DCL/MKT/FM/003, in the legacy layout (pages 11-12 of the business document; feedback 3 Dec 2026):
+// logo + title, SRF # / date, document control box, parties and effective dates, Customer Detail,
+// CONTRACTUAL DETAILS, clauses, legal requirements, remarks, Prepared By / Approved By. Clause
+// texts come from PRINT_TEXT (per branch, edited by admin); a missing clause is "not set up".
 import { displayDate, formatAmount } from '@dcl/shared';
 import { html } from './html.js';
-import { footerTemplate, page } from './letterhead.js';
+import { footerTemplate } from './letterhead.js';
+import { legacyDocument, legacyHead, stamp } from './legacy.js';
 
 const d = (v) => (v ? displayDate(`${v}T00:00:00+05:00`) : '—');
 
@@ -16,6 +19,29 @@ export const CRF_CLAUSES = Object.freeze([
   ['CRF_ESCALATION', 'Escalation'],
 ]);
 
+/** Document control of the printed legacy form (DCL/MKT/FM/003, issued 10-04-2018). */
+const CONTROL = {
+  docNo: 'DCL/MKT/FM/003',
+  issueDate: '10-04-2018',
+  revision: '-',
+  revisionDate: '-',
+};
+
+const CSS = `
+  .cr-ctl { border-collapse: collapse; font-size: 8pt; min-width: 210px; }
+  .cr-ctl td { border: 1px solid #222; padding: 1px 6px; }
+  .lg-co .n { color: #c0161b; }
+  .lg-co .t { color: #0b3a8c; }
+  .cr-s { font-weight: 700; font-size: 8.5pt; }
+  .cr-h { color: #0b3a8c; font-weight: 700; text-decoration: underline; margin: 12px 0 4px 14px; }
+  .cr-k { font-weight: 700; text-decoration: underline; margin: 10px 0 3px; }
+  .cr-body { padding: 0 14px; }
+  .cr-body p { margin: 0 0 3px; }
+  .cr-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 40px; }
+  .cr-sig { display: grid; grid-template-columns: 1fr 1fr; margin-top: 40px; text-align: center; }
+  .cr-sig b { text-decoration: underline; }
+`;
+
 /**
  * @param {{ brnch: number, srf: any, customer: any, productName?: string, transportName?: string,
  *   control?: { docNo?: string, issueDate?: string, revision?: string, revisionDate?: string },
@@ -23,115 +49,73 @@ export const CRF_CLAUSES = Object.freeze([
  */
 async function contractReview(data, { runAt }) {
   const { srf, customer: c } = data;
-  const ctl = data.control ?? {};
+  const ctl = { ...CONTROL, ...(data.control ?? {}) };
   const clause = (code) => {
     const lines = data.clauses?.[code] ?? [];
     if (!lines.length)
-      return html`<span class="muted">Clause text not set up (Admin › Print texts).</span>`;
-    return lines.map(
-      (l) =>
-        html`<p style="margin:0 0 4px">${l.replaceAll('{validTo}', d(srf.contractValidTo))}</p>`,
-    );
+      return html`<p class="muted">Clause text not set up (Admin › Print texts).</p>`;
+    return lines.map((l) => html`<p>${l.replaceAll('{validTo}', d(srf.contractValidTo))}</p>`);
   };
-  const body = html`
-    <table style="margin-top:8px">
-      <tr>
-        <th>Doc #</th>
-        <td>${ctl.docNo ?? 'DCL/MKT/FM/003'}</td>
-        <th>Issue date</th>
-        <td>${ctl.issueDate ?? '—'}</td>
-        <th>Revision #</th>
-        <td>${ctl.revision ?? '—'}</td>
-        <th>Revision date</th>
-        <td>${ctl.revisionDate ?? '—'}</td>
-      </tr>
-    </table>
-    <div class="grid" style="margin-top:10px">
-      <div><span class="muted">SRF #</span><br />${srf.srfNo}</div>
-      <div><span class="muted">SRF date</span><br />${d(srf.srfDate)}</div>
-      <div>
-        <span class="muted">Parties</span><br />Dewan Cement Limited and ${srf.customerCode}
-        ${srf.customerName ?? ''}
+  const row = (k, v) =>
+    html`<div class="row"><span class="k" style="min-width:120px">${k} :</span
+      ><span class="v">${v ?? ''}</span></div>`;
+  const body = html`<section class="sheet">
+    ${stamp(srf.status === 'CANCELLED' ? 'CANCELLED' : null)}
+    <div class="z">
+      ${legacyHead({
+        title: 'CONTRACT REVIEW FORM',
+        after: html`<div class="cr-s">SRF # : ${srf.srfNo}</div>
+          <div class="cr-s">SRF Date : ${d(srf.srfDate)}</div>`,
+        right: html`<table class="cr-ctl">
+          <tr><td>Doc #</td><td>${ctl.docNo}</td></tr>
+          <tr><td>Issue Date</td><td>${ctl.issueDate}</td></tr>
+          <tr><td>Revision #</td><td>${ctl.revision}</td></tr>
+          <tr><td>Revision Date</td><td>${ctl.revisionDate}</td></tr>
+          <tr><td>Page #</td><td>Page 1 of 1</td></tr>
+        </table>`,
+      })}
+      <p style="font-weight:700; margin-top:8px">
+        DEWAN CEMENT LIMITED and ${srf.customerCode} ${c.customerName ?? srf.customerName ?? ''}
+      </p>
+      <p style="font-weight:700">
+        This contract has been made effective as on ${d(srf.srfDate)} and shall remain into effect
+        till ${d(srf.contractValidTo)}
+      </p>
+      <div class="cr-h">Customer Detail :-</div>
+      <div class="cr-body">
+        ${row('Name', c.customerName ?? srf.customerName)}
+        ${row('Contact No', c.mobile ?? c.phone)} ${row('Email Address', c.email)}
+        ${row('Postal Address', [c.address1, c.address2].filter(Boolean).join(', '))}
       </div>
-      <div>
-        <span class="muted">Effective</span><br />${d(srf.srfDate)} to ${d(srf.contractValidTo)}
-      </div>
-    </div>
-    <h2>Customer</h2>
-    <div class="grid">
-      <div><span class="muted">Name</span><br />${c.customerName ?? srf.customerName ?? ''}</div>
-      <div><span class="muted">Contact no.</span><br />${c.mobile ?? c.phone ?? '—'}</div>
-      <div><span class="muted">E-mail</span><br />${c.email ?? '—'}</div>
-      <div>
-        <span class="muted">Postal address</span><br />${
-          [c.address1, c.address2].filter(Boolean).join(', ') || '—'
-        }
-      </div>
-    </div>
-    <h2>Order</h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Product</th>
-          <th class="num">Quantity (t)</th>
-          <th class="num">Bags</th>
-          <th>Delivery mode</th>
-          <th>Transport</th>
-          <th>Destination</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>${srf.productCode}${data.productName ? ` · ${data.productName}` : ''}</td>
-          <td class="num">${formatAmount(srf.qtyTon)}</td>
-          <td class="num">${srf.bags ?? '—'}</td>
-          <td>${srf.modeOfDelivery === 'BULK' ? 'Bulker' : 'Bags'}</td>
-          <td>${data.transportName ?? srf.modeOfTransport ?? '—'}</td>
-          <td>${srf.destName ?? srf.destGeoCode ?? '—'}</td>
-        </tr>
-      </tbody>
-    </table>
-    <h2>Terms</h2>
-    <table>
-      <tbody>
+      <div class="cr-h">CONTRACTUAL DETAILS :</div>
+      <div class="cr-body">
+        <div class="cr-two">
+          ${row('Quantity', `${formatAmount(srf.qtyTon, { decimals: 0 })} - Ton`)}
+          ${row('Delivery Mode', data.transportName ?? srf.modeOfTransport)}
+        </div>
+        ${row('Product Specification', data.productName ?? srf.productCode)}
+        ${srf.destName || srf.destGeoCode ? row('Destination', srf.destName ?? srf.destGeoCode) : ''}
         ${CRF_CLAUSES.map(
-          ([code, heading]) =>
-            html`<tr>
-              <th style="width:28%">${heading}</th>
-              <td>${clause(code)}</td>
-            </tr>`,
+          ([code, heading]) => html`<div class="cr-k">${heading} :</div>
+            ${clause(code)}`,
         )}
-        <tr>
-          <th>Legal requirements</th>
-          <td>${srf.legalRequirements ?? '—'}</td>
-        </tr>
-        <tr>
-          <th>Remarks / comments</th>
-          <td>${srf.crRemarks ?? srf.specialInstructions ?? '—'}</td>
-        </tr>
-      </tbody>
-    </table>
-    <div class="grid" style="margin-top:36px">
-      <div>
-        <div style="border-top:1px solid #0f1f33; width:70%; padding-top:4px">
-          Prepared by: ${data.preparedBy ?? srf.createdBy ?? ''}
-        </div>
+        <div class="cr-k">Legal Requirements (If Applicable) :</div>
+        <p>${srf.legalRequirements ?? ''}</p>
+        <div class="cr-k">Remarks/Comments: :</div>
+        <p>${srf.crRemarks ?? srf.specialInstructions ?? ''}</p>
       </div>
-      <div>
-        <div style="border-top:1px solid #0f1f33; width:70%; padding-top:4px">
-          Approved by: ${data.approvedBy ?? ''}
-        </div>
+      <div class="cr-sig">
+        <div><b>Prepared By</b><br />${data.preparedBy ?? srf.createdBy ?? ''}</div>
+        <div><b>Approved By</b><br />${data.approvedBy ?? ''}</div>
       </div>
-    </div>`;
+    </div>
+  </section>`;
   return {
     title: 'Contract Review Form',
-    html: page({
-      title: 'Contract Review Form',
-      docNo: srf.srfNo,
-      brnch: data.brnch,
-      runAt,
-      body,
-      watermark: srf.status === 'CANCELLED' ? 'CANCELLED' : null,
+    html: legacyDocument({
+      title: `Contract Review Form ${srf.srfNo}`,
+      sheets: body,
+      extraCss: CSS,
     }),
     footer: footerTemplate(runAt),
   };

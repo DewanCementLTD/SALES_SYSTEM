@@ -11,6 +11,7 @@ import {
   roundMoney,
 } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
+import { userDisplayName } from '../../lib/user-name.js';
 import { Errors } from '../../lib/errors.js';
 import { paginate } from '../../lib/oracle/paginate.js';
 import { onApproved, onRejected, requestApproval } from '../approvals/service.js';
@@ -345,19 +346,12 @@ async function printExtras(tx, d) {
      FROM SALES_REQUEST_MASTER s WHERE s.BRNCH = :b AND s.SRF_NO = :s`,
     { b: d.brnch, s: d.srfNo ?? -1 },
   );
-  const u = d.createdBy
-    ? await tx.one(
-        `SELECT NVL((SELECT MIN(FULL_NAME) FROM APP_USER WHERE UPPER(USRID) = UPPER(:u)),
-           (SELECT MIN(DESCR) FROM SEC_USERNAME WHERE BRNCH = :b AND USRID = :u)) AS NAME FROM DUAL`,
-        { u: d.createdBy, b: d.brnch },
-      )
-    : null;
   return {
     bagName: r?.BAG_NAME ?? null,
     transportMode: r?.MODE_NAME ?? null,
     salesTaxType: r?.SALES_TAX_TYPE ?? null,
     specialInstructions: r?.SPECIAL_INST ?? null,
-    preparedBy: u?.NAME ?? d.createdBy ?? null,
+    preparedBy: await userDisplayName(tx, d.brnch, d.createdBy),
   };
 }
 

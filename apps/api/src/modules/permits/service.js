@@ -175,6 +175,34 @@ export async function adjustments(tx, brnch, permitNo) {
   }));
 }
 
+/**
+ * Zone and territory of each permit area for the legacy permit print (REQUIREMENTS_SPEC 7.1:
+ * Zone → Territory → Area/City). The area is the level-4 GEO_HIERARCHY row of the AREA_DOC
+ * (Karachi CITY, Hattar AREA). The legacy Karachi "zone" (e.g. 22 SINDH) is geography level 2
+ * and its "territory" (103 Upper Sindh) level 3; in Hattar zone = level 1, territory = level 3.
+ * @returns {Promise<Map<string, { zoneCode: string|null, zoneName: string|null, territoryCode: string|null, territoryName: string|null }>>}
+ */
+export async function printGeo(tx, brnch, areaDocs) {
+  const out = new Map();
+  for (const doc of new Set(areaDocs.map(String))) {
+    const g = await tx.one(
+      `SELECT ZONE_CODE, ZONE_NAME, TERRITORY_CODE, TERRITORY_NAME, AREA_CODE, AREA_NAME
+         FROM GEO_HIERARCHY WHERE BRNCH = :b AND GEO_LEVEL = 4 AND LEGACY_CODE = :d
+          AND SOURCE_TABLE IN ('CITY', 'AREA')`,
+      { b: brnch, d: doc },
+    );
+    if (!g) continue;
+    const khi = Number(brnch) === 1;
+    out.set(doc, {
+      zoneCode: (khi ? g.TERRITORY_CODE : g.ZONE_CODE) ?? null,
+      zoneName: (khi ? g.TERRITORY_NAME : g.ZONE_NAME) ?? null,
+      territoryCode: g.AREA_CODE ?? null,
+      territoryName: g.AREA_NAME ?? null,
+    });
+  }
+  return out;
+}
+
 export async function getPermit(tx, brnch, permitNo, { forUpdate = false } = {}) {
   if (forUpdate) {
     const l = await tx.one(

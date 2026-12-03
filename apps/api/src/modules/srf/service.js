@@ -17,6 +17,7 @@ import { productCodeExists, refExists } from '../masters/repo.js';
 import { nextNumber } from '../numbering/service.js';
 import { OC_STATUS_SQL, cancelOcRow, createDraftOc } from '../oc/builder.js';
 import { SettingsReader } from '../settings/service.js';
+import { userDisplayName } from '../../lib/user-name.js';
 import * as repo from './repo.js';
 
 const toDate = (iso) => new Date(`${iso}T00:00:00+05:00`);
@@ -237,7 +238,7 @@ export async function contractReviewData(tx, brnch, srfNo) {
     productName: product?.PRODUCT_NAME ?? null,
     transportName: mot?.MODE_NAME ?? null,
     clauses: byCode,
-    preparedBy: srf.createdBy,
-    approvedBy: srf.approvedBy,
+    preparedBy: await userDisplayName(tx, brnch, srf.createdBy),
+    approvedBy: await userDisplayName(tx, brnch, srf.approvedBy),
   };
 }

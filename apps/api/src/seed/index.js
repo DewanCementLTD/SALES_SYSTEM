@@ -143,6 +143,71 @@ export async function seedAdminUser(tx, { usrid = 'admin', password } = {}) {
 }
 
 /**
+ * Texts printed on the legacy DO, permit and CRF (REQUIREMENTS_SPEC 5.1, 7.1 and 8, copied word for word
+ * from the printed samples; the 48-hour wording is kept as per policy, R5). Company-wide
+ * (BRNCH 0); a branch can override them in Admin › Print texts.
+ */
+const COMMON_TERMS = [
+  "The rate of supplies will be based on Ex-Factory. Rate is subject to change at Company's discretion without prior notice.",
+  'The title of goods shall be transferred once goods are out of DCL factory gate. Transport will be arranged by the Customer.',
+];
+const TAIL_TERMS = [
+  'Delivery of Cement is subject to availability of stock, etc.',
+  'Goods once sold shall not be taken back.',
+];
+export const LEGACY_PRINT_TEXTS = {
+  DO_TERMS: [
+    'D.O is valid for 48 hours from the date of issue unless revalidated. After cancellation DO cannot be claimed and value of DO will be refunded to Customer account.',
+    ...COMMON_TERMS,
+    'Dewan Cement Ltd. accept no responsibility, if this Delivery Order is lost and/or presented by any other party.',
+    'The Company reserves the right to cancel Delivery Order without assigning any reason.',
+    ...TAIL_TERMS,
+  ],
+  PERMIT_TERMS: [
+    'Permit is valid for 48 hours from the date of issue unless revalidated. After cancellation Permit cannot be claimed and value of Permit will be refunded to Customer account.',
+    ...COMMON_TERMS,
+    'Dewan Cement Ltd. accept no responsibility, if this Delivery Permit is lost and/or presented by any other party.',
+    'The Company reserves the right to cancel Delivery Permit without assigning any reason.',
+    ...TAIL_TERMS,
+  ],
+  // Contract Review Form clauses (REQUIREMENTS_SPEC 5.1, printed SRF 21653556); {validTo} is
+  // replaced by the contract validity date on the print.
+  CRF_DELIVERY_TIME: ['Will be made according to a mutually agreed upon Supply Schedule.'],
+  CRF_PAYMENT: [
+    'All supplies shall be made by us against 100% advance payment in form of a Pay Order/Demand Draft which should be drawn in favor of Dewan Cement Limited.',
+    'Dewan Cement Ltd. is exempted from withholding of GST.',
+  ],
+  CRF_VALIDITY: [
+    'This offer is valid till {validTo} and is subject to the standard company sales conditions as mentioned in our escalation clause',
+  ],
+  CRF_PACKING: [
+    'Cement will be delivered on the basis of 20 bags to a metric ton in Paper sacks/P.P. Bags. Cement is supplied in bags weighing on the average 50 kgs each',
+  ],
+  CRF_ESCALATION: [
+    'Adjustment in prices will be made either due to an increase in the cost of furnace Oil, Coal, Electricity, Natural Gas and other inputs or due to an increase in excise or other direct or indirect taxes, or on a change in Government regulations affecting the Ex-factory Cost/Price of Cement or on a general change in Cement Industry prices and the effective price will be the price prevailing at the time of despatches.',
+  ],
+};
+
+/** Company-wide print texts, only for a code that has none yet (never overwrites an edit). */
+export async function seedPrintTexts(tx) {
+  let created = 0;
+  for (const [code, lines] of Object.entries(LEGACY_PRINT_TEXTS)) {
+    const has = await tx.one('SELECT 1 AS X FROM PRINT_TEXT WHERE TEXT_CODE = :c AND ROWNUM = 1', {
+      c: code,
+    });
+    if (has) continue;
+    for (const [i, body] of lines.entries()) {
+      created += await tx.exec(
+        `INSERT INTO PRINT_TEXT (BRNCH, TEXT_CODE, SR_NO, TEXT_BODY, ACTIVE, ENTER_BY, ENTER_DATE, COMPC)
+         VALUES (0, :c, :n, :t, 'Y', 'seed', SYSDATE, 1)`,
+        { c: code, n: i + 1, t: body },
+      );
+    }
+  }
+  return created;
+}
+
+/**
  * Run all seeds in one transaction.
  * @param {Tx} tx
  * @param {{ clock: { now: () => Date }, adminPassword?: string }} opts
@@ -154,6 +219,7 @@ export async function seedAll(tx, { clock, adminPassword }) {
   const settings = await seedSettings(tx);
   const approvalRules = await seedApprovalRules(tx);
   const numbering = await seedDocSequence(tx, year);
+  const printTexts = await seedPrintTexts(tx);
   const admin = await seedAdminUser(tx, { password: adminPassword });
-  return { year, permissions, roles, settings, approvalRules, numbering, admin };
+  return { year, permissions, roles, settings, approvalRules, numbering, printTexts, admin };
 }

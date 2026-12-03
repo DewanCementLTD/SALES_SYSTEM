@@ -39,6 +39,7 @@ All variables are documented in `.env.example`. Required on every host that talk
 ## Accounts
 
 - First admin: created by `pnpm db:seed` (one-time password printed once; change at first sign-in).
+- Print texts: `pnpm db:seed` also loads the legacy DO / permit terms and Contract Review Form clauses (PRINT_TEXT, BRNCH 0) for any text code that has no rows yet; edits made in Admin › Print texts are never overwritten.
 - Locked user: Admin → Users → Unlock (or wait `LOGIN_LOCK_MIN`).
 - Lost admin access: run `pnpm db:seed` only creates an admin when `APP_USER` is empty; otherwise reset
   a SYS_ADMIN's password from another SYS_ADMIN account.

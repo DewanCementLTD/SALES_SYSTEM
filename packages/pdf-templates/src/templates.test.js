@@ -68,13 +68,16 @@ describe('Contract Review Form (BR-SRF-07)', () => {
       },
       { runAt, qrSecret },
     );
-    expect(out.html).toContain('Dewan Cement Limited and 1210-21-001');
+    expect(out.html).toMatch(/DEWAN CEMENT LIMITED and 1210-21-001/);
     expect(out.html).toContain('AITMAAD BUILDERS &amp; DEVELOPERS');
-    expect(out.html).toContain('22-10-2026 to 22-01-2027');
+    expect(out.html).toMatch(
+      /effective as on 22-10-2026 and shall remain into effect\s+till 22-01-2027/,
+    );
     expect(out.html).toContain('Valid until 22-01-2027.');
     expect(out.html).toContain('Clause text not set up');
     expect(out.html).toContain('DCL/MKT/FM/003');
-    expect(out.html).not.toContain('class="watermark"');
+    expect(out.html).toContain('10-04-2018');
+    expect(out.html).not.toContain('class="stamp"');
   });
 });
 
@@ -155,6 +158,10 @@ describe('Permit print (BR-PMT-04)', () => {
               rate: '25070.00',
               amount: '1002800.00',
               status: 'OPEN',
+              zoneCode: '2',
+              zoneName: 'RAWALPINDI',
+              territoryCode: '01',
+              territoryName: 'RAWALPINDI CITY',
             },
           ],
         },
@@ -162,8 +169,10 @@ describe('Permit print (BR-PMT-04)', () => {
       },
       { runAt, qrSecret },
     );
-    expect(out.html).toContain('Rawalpindi (2190)');
-    expect(out.html).not.toContain('valid to');
+    // legacy layout: Zone → Territory → Area/City grid (REQUIREMENTS_SPEC 7.1)
+    expect(out.html).toContain('<td>Rawalpindi</td>');
+    expect(out.html).toContain('<td>RAWALPINDI CITY</td>');
+    expect(out.html).toContain('No expiry');
     expect(out.html).toContain('Terms text not set up');
     await expect(verifyQr(out.qrPayload, qrSecret)).resolves.toMatchObject({
       ok: true,
@@ -268,15 +277,16 @@ describe('DC + gate pass print (BR-EXIT-01)', () => {
   };
   it('signed gate-pass QR for the exit scan, DC barcode, lines and weights', async () => {
     const out = await renderTemplate('delivery-challan', data, { runAt, qrSecret });
-    expect(out.html).toContain('No. 17.1');
+    expect(out.html).toContain('Delivery Challan 17.1');
     expect(out.html).toContain('95 Larkana');
-    expect(out.html).toContain('35.080');
+    expect(out.html).toContain('35.08');
+    expect(out.html).toContain('Supervisor Signature');
     expect(out.html).toContain('pending');
     await expect(verifyQr(out.qrPayload, qrSecret)).resolves.toMatchObject({
       ok: true,
       doc: { docType: 'GP', brnch: 1, docNo: '41' },
     });
-    expect(out.html).not.toContain('class="watermark"');
+    expect(out.html).not.toContain('class="stamp"');
   });
   it('BR-DC-CXL-01: an aborted gate pass prints CANCELLED', async () => {
     const out = await renderTemplate(
@@ -284,7 +294,7 @@ describe('DC + gate pass print (BR-EXIT-01)', () => {
       { ...data, gatePass: { ...data.gatePass, status: 'ABORTED' } },
       { runAt, qrSecret },
     );
-    expect(out.html).toContain('class="watermark"><span>CANCELLED');
+    expect(out.html).toContain('class="stamp"><span>CANCELLED');
   });
   it('BR-DC-01: permit route prints a Delivery Memo with the DM, permit and area per line', async () => {
     const out = await renderTemplate(
@@ -374,6 +384,8 @@ describe('sales tax invoice print (BR-TAX-08, BR-QR-04)', () => {
     ])
       expect(out.html).toContain(v);
     expect(out.html).toContain('0712345DI1700000000123');
+    expect(out.html).toContain('COMMERCIAL / EXCISE / SALES TAX INVOICE');
+    expect(out.html).toContain('For Computation of Taxes on Retail Price');
     expect((out.html.match(/<svg/g) ?? []).length).toBeGreaterThanOrEqual(2);
     await expect(verifyQr(out.qrPayload, qrSecret)).resolves.toMatchObject({
       ok: true,
@@ -396,7 +408,7 @@ describe('sales tax invoice print (BR-TAX-08, BR-QR-04)', () => {
       { brnch: 1, seller, invoice: { ...invoice, status: 'CANCELLED' } },
       { runAt, qrSecret },
     );
-    expect(c.html).toContain('class="watermark"><span>CANCELLED');
+    expect(c.html).toContain('class="stamp"><span>CANCELLED');
   });
 });
 

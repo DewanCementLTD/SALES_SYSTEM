@@ -178,6 +178,15 @@ export async function invoicePrintData(tx, invoiceId) {
   const b = Number(i.BRNCH);
   const s = new SettingsReader(tx);
   const n = (v) => (v === null || v === undefined ? null : dec(v).toFixed(2));
+  // product name and destination name as on the legacy invoice (REQUIREMENTS_SPEC 9.2)
+  const names = await tx.one(
+    `SELECT (SELECT MAX(p.PRODUCT_NAME) FROM PRODUCT_DESC_T p
+               WHERE p.BRNCH = :b AND p.PRODUCT_CODE = :pc) AS PRODUCT_NAME,
+             (SELECT MIN(NVL(g.CITY_NAME, g.AREA_NAME)) FROM GEO_HIERARCHY g
+               WHERE g.BRNCH = :b AND g.LEGACY_CODE = :da AND g.GEO_LEVEL = 4) AS DEST_NAME
+       FROM DUAL`,
+    { b, pc: i.PRODUCT_CODE ?? '-', da: i.DEST_AREA ?? '-' },
+  );
   return {
     brnch: b,
     seller: {
@@ -196,8 +205,10 @@ export async function invoicePrintData(tx, invoiceId) {
       doNo: i.DO_NO_S ?? null,
       vehicleNo: i.VEHICLE_NO,
       productCode: i.PRODUCT_CODE,
+      productName: names?.PRODUCT_NAME ?? null,
       priceCode: i.PRICE_CODE,
       destArea: i.DEST_AREA,
+      destName: names?.DEST_NAME ?? null,
       buyer: {
         code: i.CUSTOMER_CODE,
         name: i.BUYER_NAME,

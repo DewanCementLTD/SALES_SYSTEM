@@ -40,13 +40,20 @@ export const LEGACY_CSS = `
 `;
 
 /** Company block: logo, name, optional sub line and the document title. */
-export function legacyHead({ title, sub = null, right = '' }) {
+export function legacyHead({
+  title,
+  sub = null,
+  right = '',
+  name = 'Dewan Cement Limited',
+  after = '',
+}) {
   return html`<header class="lg-head">
     <img class="lg-logo" src="${raw(LOGO)}" alt="" />
     <div class="lg-co">
-      <div class="n">Dewan Cement Limited</div>
+      <div class="n">${name}</div>
       ${sub ? html`<div class="s">${sub}</div>` : ''}
       <div class="t">${title}</div>
+      ${after}
     </div>
     <div class="lg-right">${right}</div>
   </header>`;
