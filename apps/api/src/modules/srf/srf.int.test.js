@@ -132,6 +132,28 @@ describe('SRF (P2-01)', () => {
     expect(ocAfter).toEqual({ DOC_STATUS: 'CANCELLED', CANCEL_CODE: 'Y' });
   });
 
+  it('BR-SRF-06: the SRF can still be cancelled after its OC was cancelled', async () => {
+    const mk = await as({ 2: ['MARKETING', 'SALES_MANAGER'] });
+    const srf = (await mk.post('/api/v1/srf', body())).json();
+    const base = `/api/v1/srf/2/${srf.srfNo}`;
+    const sub = (await mk.post(`${base}/submit`, {}, { headers: ifm(srf.rowVer) })).json();
+    const ocBase = `/api/v1/oc/2/${sub.oc.ocNo}`;
+    const oc = (await mk.get(ocBase)).json();
+    const ocx = await mk.post(
+      `${ocBase}/cancel`,
+      { reason: 'Order withdrawn' },
+      { headers: ifm(oc.rowVer) },
+    );
+    expect(ocx.statusCode, ocx.body).toBe(200);
+    const cx = await mk.post(
+      `${base}/cancel`,
+      { reason: 'Order withdrawn' },
+      { headers: ifm(sub.srf.rowVer) },
+    );
+    expect(cx.statusCode, cx.body).toBe(200);
+    expect(cx.json().status).toBe('CANCELLED');
+  });
+
   it('BR-SRF-02/03: schedule must add up; export needs P.I./Form-E/L.C.', async () => {
     const mk = await as({ 2: ['MARKETING'] });
     const bad = await mk.post(

@@ -189,13 +189,15 @@ export async function cancelSrf(tx, actor, brnch, srfNo, rowVer, reason) {
       `SELECT ${OC_STATUS_SQL} AS STATUS FROM ORDER_CONFIRM o WHERE o.BRNCH = :b AND o.ORDER_NO = :n FOR UPDATE`,
       { b: brnch, n: srf.ocNo },
     );
-    if (oc && !SRF_CANCELLABLE_OC_STATES.includes(oc.STATUS)) {
+    // an OC that is already cancelled does not block the SRF (feedback 7 Dec 2026)
+    const ocLive = oc && oc.STATUS !== 'CANCELLED';
+    if (ocLive && !SRF_CANCELLABLE_OC_STATES.includes(oc.STATUS)) {
       throw Errors.rule(
         'BR-SRF-06',
         `OC ${srf.ocNo} is ${oc.STATUS}; cancel the OC instead of the SRF`,
       );
     }
-    if (oc)
+    if (ocLive)
       await cancelOcRow(tx, actor, { brnch, ocNo: srf.ocNo, reason: `SRF cancelled: ${reason}` });
   }
   await repo.setStatus(tx, {

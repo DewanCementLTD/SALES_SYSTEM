@@ -229,7 +229,6 @@ export function SrfForm({
     brnch,
     customer: w.customerCode || undefined,
     product: w.productCode || undefined,
-    status: 'APPROVED',
     pageSize: 100,
   };
   const priced = useQuery({
@@ -242,7 +241,15 @@ export function SrfForm({
   // (feedback 7 Dec 2026: it was offered, and the OC came out without a price)
   const destinations = [];
   const upcoming = [];
+  // why a customer's prices are not offered (feedback 7 Dec 2026: "existing customers' prices
+  // are not shown"): old Karachi area prices have no city, some were switched off in the legacy
+  // system, and a new price waits for approval
+  const why = { noCity: 0, inactive: 0, pending: 0 };
   for (const p of priced.data?.items ?? []) {
+    if (p.status === 'PENDING_APPROVAL') why.pending += 1;
+    if (p.status !== 'APPROVED') continue;
+    if (!p.geoCode) why.noCity += 1;
+    else if (!p.active) why.inactive += 1;
     if (!p.geoCode || !p.active) continue;
     if (p.efDate && p.efDate > today) {
       if (!upcoming.some((d) => d.geoCode === p.geoCode)) upcoming.unshift(p); // earliest start
@@ -441,6 +448,18 @@ export function SrfForm({
                     </Select>
                   )}
                 />
+              )}
+              {!ro && !otherCity && priced.data && !destinations.length && (
+                <p className="text-xs text-muted-foreground">
+                  {[
+                    why.pending && `${why.pending} price(s) waiting for approval`,
+                    why.noCity &&
+                      `${why.noCity} old area price(s) without a city: enter a new trade price with the city`,
+                    why.inactive && `${why.inactive} price(s) switched off (inactive)`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Add a trade price for this customer and product first.'}
+                </p>
               )}
               {!ro && (
                 <button
