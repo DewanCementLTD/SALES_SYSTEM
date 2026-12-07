@@ -21,7 +21,7 @@ export function renderTemplate(text, vars) {
   );
 }
 
-async function templates(tx, brnch, code) {
+export async function templates(tx, brnch, code) {
   const rows = await tx.many(
     `SELECT CHANNEL, SUBJECT, BODY, TEMPLATE_CODE FROM MSG_TEMPLATE
       WHERE TEMPLATE_CODE IN (:c, :cb) AND NVL(ACTIVE, 'Y') = 'Y'

@@ -6,11 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, Loader2 } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
+import { ShareButtons } from '@/components/share/share-buttons';
 import { PageHeader, ProblemAlert } from '@/components/common/page';
 import { OcView } from '@/components/orders/oc-view';
 import { api } from '@/lib/api';
 import { fmtPKR } from '@/lib/format';
-import { printAndOpen } from '@/lib/print';
+import { printAndOpen, printFile } from '@/lib/print';
 import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
 
@@ -36,6 +37,22 @@ export default function OcDetailPage() {
       <PageHeader
         icon={FileCheck2}
         title={`Order confirmation ${ocNo}`}
+        actions={
+          oc &&
+          s.can('oc.share') && (
+            <ShareButtons
+              customerCode={oc.customerCode}
+              getFile={() =>
+                printFile({
+                  path: `/oc/${brnch}/${ocNo}/print`,
+                  entity: 'ORDER_CONFIRM',
+                  entityKey: `${brnch}|${ocNo}`,
+                  label: 'OC',
+                })
+              }
+            />
+          )
+        }
         subtitle={oc ? `${oc.customerCode} · ${oc.customerName ?? ''}` : undefined}
         crumbs={[
           { label: 'Orders' },

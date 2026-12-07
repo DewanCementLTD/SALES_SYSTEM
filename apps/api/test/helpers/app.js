@@ -52,7 +52,7 @@ export function movableClock(start = '2026-11-20T05:00:00Z') {
   };
 }
 
-export async function buildTestApp({ clock = movableClock() } = {}) {
+export async function buildTestApp({ clock = movableClock(), mailer } = {}) {
   const config = testConfig();
   initOracleClient(config);
   const conn = await oracledb.getConnection({
@@ -61,7 +61,7 @@ export async function buildTestApp({ clock = movableClock() } = {}) {
     connectString: config.DATABASE_CONNECT_STRING,
   });
   const db = new SavepointDb(conn);
-  const app = await buildApp({ config, db, clock });
+  const app = await buildApp({ config, db, clock, ...(mailer ? { mailer } : {}) });
   await app.ready();
   return {
     app,

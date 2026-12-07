@@ -7,6 +7,7 @@ import {
   ChevronDown,
   KeyRound,
   LogOut,
+  Mail,
   MapPin,
   Menu,
   Search,
@@ -296,6 +297,11 @@ function UserMenu() {
         <DropdownMenuItem asChild>
           <Link href="/change-password">
             <KeyRound className="size-4" aria-hidden="true" /> Change password
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/profile/mail-account">
+            <Mail className="size-4" aria-hidden="true" /> Mail account
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={logout} data-testid="sign-out">

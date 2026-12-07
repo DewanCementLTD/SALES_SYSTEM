@@ -20,6 +20,7 @@ import idempotencyPlugin from './plugins/idempotency.js';
 import opsPlugin from './plugins/ops.js';
 import ssePlugin from './plugins/sse.js';
 import { registerModules } from './modules/index.js';
+import { smtpMailer } from './lib/mailer.js';
 
 /** pino options: request id, user, branch; secrets and CNIC redacted (CLAUDE.md rule 13). */
 export function loggerOptions(level) {
@@ -52,7 +53,14 @@ export function loggerOptions(level) {
 /**
  * @param {{ config: import('./config.js').AppConfig, db: import('./lib/oracle/db.js').Db, clock?: { now: () => Date }, redis?: any, logger?: any }} deps
  */
-export async function buildApp({ config, db, clock = systemClock, redis = null, logger }) {
+export async function buildApp({
+  config,
+  db,
+  clock = systemClock,
+  redis = null,
+  logger,
+  mailer = smtpMailer,
+}) {
   const app = Fastify({
     logger: logger ?? (config.LOG_LEVEL === 'silent' ? false : loggerOptions(config.LOG_LEVEL)),
     genReqId: (req) => {
@@ -70,6 +78,7 @@ export async function buildApp({ config, db, clock = systemClock, redis = null, 
   app.decorate('db', db);
   app.decorate('clock', clock);
   app.decorate('redis', redis);
+  app.decorate('mailer', mailer); // user SMTP for sharing (P5-08)
 
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);

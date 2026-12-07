@@ -5,9 +5,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Receipt } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { toast } from 'sonner';
+import { ShareButtons } from '@/components/share/share-buttons';
 import { PageHeader, ProblemAlert } from '@/components/common/page';
 import { BrvForm } from '@/components/payments/brv-form';
 import { api } from '@/lib/api';
+import { printFile } from '@/lib/print';
 import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
 
@@ -39,6 +41,22 @@ export default function BrvDetailPage() {
       <PageHeader
         icon={Receipt}
         title={`BRV ${receiptNo}`}
+        actions={
+          brv &&
+          s.can('brv.share') && (
+            <ShareButtons
+              customerCode={brv.customerCode}
+              getFile={() =>
+                printFile({
+                  path: `${base}/receipt`,
+                  entity: 'CASH_CHEQUE_RECEIPTS',
+                  entityKey: `${brnch}|${receiptNo}`,
+                  label: 'receipt',
+                })
+              }
+            />
+          )
+        }
         subtitle={brv ? `${brv.customerCode} · ${brv.customerName ?? ''}` : undefined}
         crumbs={[
           { label: 'Payments' },

@@ -1,15 +1,17 @@
 // Queue a document print and open the PDF once the worker has stored it (GET /files lists the
-// files of an entity; the new attachment is the one that was not there before).
+// files of an entity; the new attachment is the one that was not there before). `printFile`
+// returns the stored file's id without opening it (used by the share buttons, P5-08).
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const openFile = (attId) => window.open(`/api/v1/files/${attId}`, '_blank', 'noopener');
 
 /**
  * @param {{ path: string, entity: string, entityKey: string, label: string }} p
- *   path = the print command (e.g. `/oc/2/227000758/print`)
+ * @returns {Promise<number|null>} attId, null when not ready in time
  */
-export async function printAndOpen({ path, entity, entityKey, label }) {
+export async function printFile({ path, entity, entityKey, label }) {
   const filesOf = () =>
     api(`/files?entity=${entity}&key=${encodeURIComponent(entityKey)}`).then((r) => r.items);
   const before = new Set((await filesOf()).map((x) => x.attId));
@@ -18,13 +20,20 @@ export async function printAndOpen({ path, entity, entityKey, label }) {
   for (let i = 0; i < 20; i += 1) {
     await sleep(1500);
     const f = (await filesOf()).find((x) => !before.has(x.attId));
-    if (f) {
-      window.open(`/api/v1/files/${f.attId}`, '_blank', 'noopener');
-      return true;
-    }
+    if (f) return f.attId;
   }
   toast.warning('The print is still being prepared. Try again in a minute.');
-  return false;
+  return null;
+}
+
+/**
+ * @param {{ path: string, entity: string, entityKey: string, label: string }} p
+ *   path = the print command (e.g. `/oc/2/227000758/print`)
+ */
+export async function printAndOpen(p) {
+  const attId = await printFile(p);
+  if (attId) openFile(attId);
+  return Boolean(attId);
 }
 
 /**
@@ -39,7 +48,7 @@ export async function printNewAndOpen({ path, body, entity, label }) {
     await sleep(1500);
     const [f] = (await api(`/files?entity=${entity}&key=${encodeURIComponent(entityKey)}`)).items;
     if (f) {
-      window.open(`/api/v1/files/${f.attId}`, '_blank', 'noopener');
+      openFile(f.attId);
       return true;
     }
   }

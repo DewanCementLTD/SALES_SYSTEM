@@ -32,3 +32,4 @@ export * from './incentive.js';
 export * from './taxwh.js';
 export * from './target.js';
 export * from './reports.js';
+export * from './share.js';

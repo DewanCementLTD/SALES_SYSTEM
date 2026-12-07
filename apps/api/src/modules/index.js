@@ -24,6 +24,7 @@ import pricingRoutes from './pricing/routes.js';
 import reportRoutes from './reports/routes.js';
 import roleRoutes from './roles/routes.js';
 import settingsRoutes from './settings/routes.js';
+import shareRoutes from './share/routes.js';
 import srfRoutes from './srf/routes.js';
 import targetRoutes from './targets/routes.js';
 import taxRoutes from './tax/routes.js';
@@ -64,4 +65,5 @@ export async function registerModules(app) {
   await app.register(taxWithheldRoutes, { prefix: '/api/v1' });
   await app.register(targetRoutes, { prefix: '/api/v1' });
   await app.register(reportRoutes, { prefix: '/api/v1' });
+  await app.register(shareRoutes, { prefix: '/api/v1' });
 }

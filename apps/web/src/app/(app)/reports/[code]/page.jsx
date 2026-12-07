@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BarChart3, FileSpreadsheet, FileText, Loader2, Play } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { parseAsString, useQueryStates } from 'nuqs';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { businessDate } from '@dcl/shared';
 import { PageHeader, ProblemAlert, Section } from '@/components/common/page';
@@ -23,7 +23,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { api, qs } from '@/lib/api';
-import { renderReport } from '@/lib/report-job';
+import { ShareButtons } from '@/components/share/share-buttons';
+import { renderReport, renderReportFile } from '@/lib/report-job';
 import { useSession } from '@/lib/session';
 
 const monthStart = () => `${businessDate(new Date()).slice(0, 8)}01`;
@@ -58,6 +59,15 @@ export default function ReportPage() {
     queryFn: () => api(`/reports/${code}${qs(run)}`),
     enabled: !!run,
   });
+  // share = the PDF of the last run (exactly what is on screen, spec 10.4), rendered once per run
+  const shared = useRef({ key: null, attId: null });
+  const sharedFile = async () => {
+    const key = JSON.stringify(run);
+    if (shared.current.key !== key || !shared.current.attId) {
+      shared.current = { key, attId: await renderReportFile(code, 'pdf', run) };
+    }
+    return shared.current.attId;
+  };
   const exportAs = async (format) => {
     setBusy(format);
     try {
@@ -78,7 +88,7 @@ export default function ReportPage() {
         crumbs={[{ label: 'Reports', href: '/reports' }, { label: code.toUpperCase() }]}
         actions={
           def?.canExport && (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => exportAs('pdf')} disabled={!!busy}>
                 {busy === 'pdf' ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -95,6 +105,14 @@ export default function ReportPage() {
                 )}{' '}
                 Excel
               </Button>
+              {s.can('report.share') && (
+                <ShareButtons
+                  className="contents"
+                  getFile={sharedFile}
+                  customerCode={run?.customer ?? null}
+                  disabled={!run || !doc.data}
+                />
+              )}
             </div>
           )
         }

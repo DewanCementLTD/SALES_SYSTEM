@@ -6,10 +6,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Stamp } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { toast } from 'sonner';
+import { ShareButtons } from '@/components/share/share-buttons';
 import { PageHeader, ProblemAlert } from '@/components/common/page';
 import { PermitForm } from '@/components/permits/permit-form';
 import { api } from '@/lib/api';
-import { printAndOpen } from '@/lib/print';
+import { printAndOpen, printFile } from '@/lib/print';
 import { fmtPKR } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
@@ -39,6 +40,22 @@ export default function PermitDetailPage() {
       <PageHeader
         icon={Stamp}
         title={`Permit ${permitNo}`}
+        actions={
+          p &&
+          s.can('permit.share') && (
+            <ShareButtons
+              customerCode={p.customerCode}
+              getFile={() =>
+                printFile({
+                  path: `${base}/print`,
+                  entity: 'PERMIT_MST_CITY',
+                  entityKey: `${brnch}|${permitNo}`,
+                  label: 'permit',
+                })
+              }
+            />
+          )
+        }
         subtitle={p ? `${p.customerCode} · ${p.customerName ?? ''}` : undefined}
         crumbs={[{ label: 'Permits', href: '/permits' }, { label: permitNo }]}
       />

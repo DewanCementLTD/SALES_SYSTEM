@@ -10,11 +10,12 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ReasonDialog } from '@/components/common/dialogs';
+import { ShareButtons } from '@/components/share/share-buttons';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { DO_TONE } from '@/components/delivery/do-list';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
-import { printAndOpen } from '@/lib/print';
+import { printAndOpen, printFile } from '@/lib/print';
 import { fmtDate, fmtDateTime, fmtPKR, fmtQty } from '@/lib/format';
 import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
@@ -95,6 +96,22 @@ export default function DoDetailPage() {
       <PageHeader
         icon={Truck}
         title={`Delivery order ${doNo}`}
+        actions={
+          d &&
+          s.can('do.share') && (
+            <ShareButtons
+              customerCode={d.customerCode}
+              getFile={() =>
+                printFile({
+                  path: `/do/${brnch}/${doType}/${doNo}/print`,
+                  entity: 'DELIVERY_ORDER',
+                  entityKey: `${brnch}|${doType}|${doNo}`,
+                  label: 'DO',
+                })
+              }
+            />
+          )
+        }
         subtitle={d ? `${d.customerCode} · ${d.customerName ?? ''}` : undefined}
         crumbs={[
           { label: 'Delivery' },

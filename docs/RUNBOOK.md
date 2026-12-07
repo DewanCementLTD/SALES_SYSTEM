@@ -15,7 +15,10 @@ Operations notes. Started in P0; completed in P6-08 (deployment, backups, monito
 
 Route `/api/v1/` **directly to the API** (not through Next.js) so client IPs reach the API's rate limits and
 `X-Forwarded-For` is trusted. Route everything else to the web app. Block `/metrics` from outside the
-internal network. Enable TLS and set `COOKIE_SECURE=true`.
+internal network. Enable TLS and set `COOKIE_SECURE=true`. Share links (`/s/{token}`, P5-08) are opened by customers
+from outside: `PUBLIC_BASE_URL` must be the address they can reach, and `/s/` may be routed either to the web app or
+straight to the API as `/api/v1/s/`. Users e-mail from their own SMTP account (Profile › Mail account): the API host
+needs outbound access to the mail servers (ports 587/465).
 
 ## Environment
 

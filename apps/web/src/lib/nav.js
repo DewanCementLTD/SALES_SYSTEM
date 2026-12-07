@@ -351,7 +351,13 @@ export const NAV = [
     icon: BarChart3,
     items: [
       { label: 'Reports R1–R13', href: '/reports', perm: REPORT_KEYS, phase: 'P5', built: true },
-      { label: 'Share log', href: '/reports/share-log', perm: ['report.share'], phase: 'P5' },
+      {
+        label: 'Share log',
+        href: '/reports/share-log',
+        perm: ['report.share'],
+        phase: 'P5',
+        built: true,
+      },
     ],
   },
   {
