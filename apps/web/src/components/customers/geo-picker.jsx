@@ -22,6 +22,7 @@ function LevelSelect({ level, parentCode, value, onChange, disabled }) {
   const params = {
     ...(level === 1 ? { level: 1 } : { parentCode }),
     active: 'true',
+    usable: 'true', // areas whose cities are all inactive are left out (feedback 7 Dec 2026)
     pageSize: 200,
   };
   const list = useQuery({

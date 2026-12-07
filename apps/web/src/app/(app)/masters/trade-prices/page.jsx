@@ -132,6 +132,7 @@ function NewPrice({ brnch, onDone }) {
   });
   const period = quote.data?.period;
   const current = quote.data?.tradePrice;
+  const cityRate = quote.data?.cityRate;
   const over = v.invoicePrice && period?.mrp ? mrpViolation(v.invoicePrice, period.mrp) : null;
   const save = useMutation({
     mutationFn: () =>
@@ -201,7 +202,7 @@ function NewPrice({ brnch, onDone }) {
       </div>
       <GeoPicker value={v.geoCode} onChange={set('geoCode')} />
       {ready && (
-        <div className="grid gap-2 rounded-md bg-card p-3 text-sm sm:grid-cols-5">
+        <div className="grid gap-2 rounded-md bg-card p-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
           {quote.isLoading && <Loader2 className="size-4 animate-spin" aria-label="Loading" />}
           {period ? (
             <>
@@ -218,13 +219,26 @@ function NewPrice({ brnch, onDone }) {
                 Company price <b className="tabular-nums">{money(period.companyPrice)}</b>
               </div>
               <div>
-                Current{' '}
-                {current ? (
-                  <b>
-                    {current.priceCode} {money(current.invoicePrice)}
+                Rate sheet (this city){' '}
+                {cityRate ? (
+                  <b
+                    className="tabular-nums"
+                    title={`Booking ${money(cityRate.booking)} − freight ${money(cityRate.freight)}, sheet of ${fmtDate(cityRate.sheetDate)}`}
+                  >
+                    {money(cityRate.rate)}
                   </b>
                 ) : (
-                  <b>none — enter a code base</b>
+                  <b>not on the sheet</b>
+                )}
+              </div>
+              <div>
+                Current price (this city){' '}
+                {current ? (
+                  <b>
+                    {current.priceCode} {money(current.invoicePrice)} from {fmtDate(current.efDate)}
+                  </b>
+                ) : (
+                  <b>none (new price code)</b>
                 )}
               </div>
             </>
@@ -236,14 +250,19 @@ function NewPrice({ brnch, onDone }) {
       {over && <p className="text-sm text-danger">{over.detail} (BR-PRC-03)</p>}
       {ready && !current && (
         <div className="max-w-xs space-y-1.5">
-          <Label htmlFor="tp-base">Price code letters (new customer/product/city)</Label>
+          <Label htmlFor="tp-base">Price code letters (optional)</Label>
           <Input
             id="tp-base"
             className="uppercase"
-            maxLength={7}
+            maxLength={8}
+            placeholder="Automatic"
             value={v.priceCodeBase}
             onChange={set('priceCodeBase')}
           />
+          <p className="text-xs text-muted-foreground">
+            Blank: made from the customer&apos;s initials, the city and the product (like
+            ABABDOPS01). A new version of an existing price keeps its code with the next number.
+          </p>
         </div>
       )}
       <ProblemAlert error={save.error} />

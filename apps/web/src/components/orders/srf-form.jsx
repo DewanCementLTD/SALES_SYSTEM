@@ -237,12 +237,20 @@ export function SrfForm({
     queryFn: () => api(`/pricing/trade-prices${qs(priceParams)}`),
     enabled: !!w.customerCode && !!w.productCode,
   });
-  // latest approved price per destination (list is newest first)
+  // latest approved price per destination that applies today (list is newest first): the OC is
+  // priced on the day the SRF is submitted, so a price starting later cannot be used yet
+  // (feedback 7 Dec 2026: it was offered, and the OC came out without a price)
   const destinations = [];
+  const upcoming = [];
   for (const p of priced.data?.items ?? []) {
-    if (p.geoCode && p.active && !destinations.some((d) => d.geoCode === p.geoCode))
-      destinations.push(p);
+    if (!p.geoCode || !p.active) continue;
+    if (p.efDate && p.efDate > today) {
+      if (!upcoming.some((d) => d.geoCode === p.geoCode)) upcoming.unshift(p); // earliest start
+      continue;
+    }
+    if (!destinations.some((d) => d.geoCode === p.geoCode)) destinations.push(p);
   }
+  const later = upcoming.filter((u) => !destinations.some((d) => d.geoCode === u.geoCode));
   const dest = destinations.find((d) => d.geoCode === w.destGeoCode);
 
   // New SRF defaults (feedback 3 Dec 2026): the only priced destination is picked, and the mode
@@ -418,6 +426,15 @@ export function SrfForm({
                         {destinations.map((d) => (
                           <SelectItem key={d.geoCode} value={d.geoCode}>
                             {d.geoName ?? d.geoCode} · {fmtPKR(d.invoicePrice)}/t ({d.priceCode})
+                          </SelectItem>
+                        ))}
+                        {later.map((d) => (
+                          <SelectItem
+                            key={`later-${d.geoCode}`}
+                            value={`later-${d.geoCode}`}
+                            disabled
+                          >
+                            {d.geoName ?? d.geoCode} · {d.priceCode} starts {fmtDate(d.efDate)}
                           </SelectItem>
                         ))}
                       </SelectContent>

@@ -251,6 +251,63 @@ describe('OC (P2-03)', () => {
   });
 });
 
+describe('BR-OC-01: apply the trade price to a draft OC (feedback 7 Dec 2026)', () => {
+  it('a price that starts later is refused with its date, then applied once it is effective', async () => {
+    const mk = await as({ 2: ['MARKETING'] });
+    const geo = 'Z1-T1-A01-C2001'; // Peshawar: no price for this customer
+    const srf = (
+      await mk.post('/api/v1/srf', {
+        brnch: 2,
+        srfDate: '2026-11-23',
+        customerCode: CUST,
+        productCode: 'OPS',
+        destGeoCode: geo,
+        qtyTon: '10',
+        modeOfDelivery: 'BAGS',
+        modeOfTransport: '001',
+        schedule: [{ srNo: 1, date: '2026-11-24', qtyTon: '10' }],
+      })
+    ).json();
+    expect(srf.srfNo, JSON.stringify(srf)).toBeTruthy();
+    const sub = await mk.post(
+      `/api/v1/srf/2/${srf.srfNo}/submit`,
+      {},
+      { headers: ifm(srf.rowVer) },
+    );
+    expect(sub.statusCode, sub.body).toBe(200);
+    const base = `/api/v1/oc/2/${sub.json().oc.ocNo}`;
+    let oc = (await mk.get(base)).json();
+    expect(oc.priceCode).toBeNull();
+
+    const none = await mk.post(`${base}/apply-trade-price`, {}, { headers: ifm(oc.rowVer) });
+    expect(none.statusCode).toBe(422);
+    expect(none.json().ruleId).toBe('BR-OC-01');
+
+    await t.db.withTx((tx) =>
+      tx.exec(
+        `INSERT INTO TRADE_PRICE (AREA_CODE, AREA_DESC, PRODUCT_CODE, INVOICE_PRICE, TRADE_DISC, RETAIL_PRICE,
+            SALES_TAX_AMT, CED, ACTIVE, CUSTOMER_CODE, EF_DATE, COMPC, BRNCH, DOC_STATUS, ROW_VER, GEO_CODE)
+         VALUES ('ZZTSTPE01', 'PESHAWAR', 'OPS', 26000, 26000, 30000, 4500, 0, 'Y', :c, :ef, 1, 2, 'APPROVED', 1, :g)`,
+        { c: CUST, ef: new Date('2026-11-25T00:00:00+05:00'), g: geo },
+      ),
+    );
+    const later = await mk.post(`${base}/apply-trade-price`, {}, { headers: ifm(oc.rowVer) });
+    expect(later.statusCode).toBe(422);
+    expect(later.json().detail).toMatch(/ZZTSTPE01 .* starts on 2026-11-25/);
+
+    t.clock.set('2026-11-25T05:00:00Z');
+    const mk2 = await as({ 2: ['MARKETING'] }); // a new sign-in after two days
+    oc = (await mk2.get(base)).json();
+    const ok = await mk2.post(`${base}/apply-trade-price`, {}, { headers: ifm(oc.rowVer) });
+    expect(ok.statusCode, ok.body).toBe(200);
+    expect(ok.json()).toMatchObject({
+      priceCode: 'ZZTSTPE01',
+      priceOverride: 'N',
+      value: '260000.00',
+    });
+  });
+});
+
 describe('BR-BAL-02: confirmations on the same customer are serialised', () => {
   it('two transactions that lock the customer never overlap', async () => {
     const db = await getTestDb();

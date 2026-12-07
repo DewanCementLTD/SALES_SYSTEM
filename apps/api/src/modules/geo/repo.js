@@ -43,8 +43,23 @@ export function mapNode(r) {
 }
 
 /**
+ * An area that can be picked: it has no cities, or at least one active city. Karachi's legacy
+ * geography keeps the old district structure with every city inactive (CITY.STATS = 'N');
+ * pickers hide those areas so only areas with selectable cities show (feedback 7 Dec 2026).
+ * @param {string} a alias of the area row
+ */
+const usableArea = (a) => `(NOT EXISTS (SELECT 1 FROM GEO_HIERARCHY c WHERE c.BRNCH = ${a}.BRNCH
+     AND c.GEO_LEVEL = 4 AND c.GEO_CODE LIKE ${a}.GEO_CODE || '-%')
+  OR EXISTS (SELECT 1 FROM GEO_HIERARCHY c WHERE c.BRNCH = ${a}.BRNCH AND c.GEO_LEVEL = 4
+     AND c.ACTIVE = 'Y' AND c.GEO_CODE LIKE ${a}.GEO_CODE || '-%'))`;
+const USABLE = `(g.GEO_LEVEL = 4 OR (g.GEO_LEVEL = 3 AND ${usableArea('g')})
+  OR (g.GEO_LEVEL < 3 AND EXISTS (SELECT 1 FROM GEO_HIERARCHY a WHERE a.BRNCH = g.BRNCH
+     AND a.GEO_LEVEL = 3 AND a.ACTIVE = 'Y' AND a.GEO_CODE LIKE g.GEO_CODE || '-%'
+     AND ${usableArea('a')})))`;
+
+/**
  * @param {import('../../lib/oracle/db.js').Tx} tx
- * @param {{ branches: number[], parentCode?: string|null, level?: number, q?: string, active?: boolean, page?: number, pageSize?: number }} o
+ * @param {{ branches: number[], parentCode?: string|null, level?: number, q?: string, active?: boolean, usable?: boolean, page?: number, pageSize?: number }} o
  */
 export async function listNodes(tx, o) {
   const bf = branchFilter('g.BRNCH', o.branches);
@@ -70,6 +85,7 @@ export async function listNodes(tx, o) {
     where.push('g.ACTIVE = :act');
     binds.act = o.active ? 'Y' : 'N';
   }
+  if (o.usable) where.push(USABLE);
   const page = await paginate(tx, {
     sql: `SELECT ${NODE_COLS} FROM GEO_HIERARCHY g WHERE ${where.join(' AND ')}
           ORDER BY g.BRNCH, g.GEO_LEVEL, g.ZONE_NAME, g.TERRITORY_NAME, g.AREA_NAME, g.CITY_NAME, g.GEO_ID`,

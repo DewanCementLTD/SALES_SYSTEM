@@ -310,6 +310,13 @@ export default async function ocRoutes(app) {
     );
 
   command(
+    'apply-trade-price',
+    P.oc.update,
+    z.object({}),
+    'Price a DRAFT / REVIEWED OC from the trade price that applies today (BR-OC-01)',
+    (tx, a, b, n, r) => svc.applyTradePrice(tx, a, b, n, ifMatch(r)),
+  );
+  command(
     'review',
     P.oc.review,
     z.object({}),

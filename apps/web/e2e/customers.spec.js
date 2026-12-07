@@ -46,9 +46,16 @@ test('P1-03: create a customer — code preview, pending approval, contacts norm
   await login(page);
   await page.goto('/customers/new');
   await pick(page, 'Zone', /KARACHI/);
-  await pick(page, 'Territory', /KHI-5/);
-  await pick(page, 'Area', /DISTRICT WEST/);
-  await expect(page.getByText(/^112-001-\d{3}$/)).toBeVisible(); // Karachi ZTT-AAA-NNN
+  // old district areas whose cities are all inactive are not offered (feedback 7 Dec 2026)
+  await page.getByRole('combobox', { name: 'Territory' }).click();
+  await expect(page.getByRole('option', { name: /KHI-5/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await pick(page, 'Territory', /21 · KARACHI/);
+  await pick(page, 'Area', /101 · Karachi/);
+  await page.getByRole('combobox', { name: 'City' }).click();
+  await expect(page.getByRole('option').first()).toBeVisible(); // the area's cities are offered
+  await page.keyboard.press('Escape');
+  await expect(page.getByText(/^121-101-\d{3}$/)).toBeVisible(); // Karachi ZTT-AAA-NNN
   await pick(page, 'Report zone', /KARACHI/);
   await page.getByLabel('Customer name').fill('E2E CEMENT TRADERS');
   await pick(page, 'Channel', /DIRECT DEALER/);

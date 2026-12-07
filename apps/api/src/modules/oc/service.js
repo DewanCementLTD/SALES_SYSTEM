@@ -11,6 +11,7 @@ import {
   dec,
   fiscalYearOf,
   formatAmount,
+  masterPricesFrom,
   narration,
   ocBreakdown,
   overriddenFields,
@@ -28,6 +29,7 @@ import { nextNumber } from '../numbering/service.js';
 import { notifyDealer } from '../notifications/dealer.js';
 import { SettingsReader } from '../settings/service.js';
 import { printTexts } from '../texts/service.js';
+import { effectiveTradePrice, nextTradePrice } from '../pricing/service.js';
 import { cancelOcRow, createDraftOc } from './builder.js';
 import * as repo from './repo.js';
 
@@ -163,6 +165,69 @@ export async function updateOc(tx, actor, brnch, ocNo, rowVer, body) {
   await audit(tx, actor, brnch, ocNo, 'UPDATE', {
     oldValues: { qtyTon: oc.qtyTon, prices: oc.prices, schedule: oc.schedule },
     newValues: { ...body, overridden: changed },
+  });
+  return getOc(tx, brnch, ocNo);
+}
+
+/**
+ * BR-OC-01 (feedback 7 Dec 2026): price a DRAFT / REVIEWED OC from the trade price that applies
+ * today (customer + product + destination city). Used when the OC was made before the price was
+ * approved or effective. The prices become the new master values; no override is left pending.
+ */
+export async function applyTradePrice(tx, actor, brnch, ocNo, rowVer) {
+  const oc = await load(tx, brnch, ocNo, rowVer);
+  if (!['DRAFT', 'REVIEWED'].includes(oc.status))
+    throw Errors.invalidState(`OC ${ocNo} is ${oc.status}; only DRAFT or REVIEWED can be priced`);
+  const key = {
+    brnch,
+    customerCode: oc.customerCode,
+    productCode: oc.productCode,
+    geoCode: oc.destGeoCode,
+    date: businessDate(actor.now),
+  };
+  const tp = oc.destGeoCode ? await effectiveTradePrice(tx, key) : null;
+  if (!tp) {
+    const next = oc.destGeoCode ? await nextTradePrice(tx, key) : null;
+    throw Errors.rule(
+      'BR-OC-01',
+      next
+        ? `Trade price ${next.priceCode} for this customer, product and city starts on ${next.efDate}; it cannot be used before that date`
+        : 'No approved trade price for this customer, product and destination city today',
+      { next: next ? { priceCode: next.priceCode, efDate: next.efDate } : null },
+    );
+  }
+  const master = masterPricesFrom(tp);
+  const b = ocBreakdown(master, oc.qtyTon);
+  const n = await tx.exec(
+    `UPDATE ORDER_CONFIRM SET AREA_CODE = :pc, RETAIL_PRICE = :rp, TRADE_DISC = :td, GROSS_PRICE = :tdp,
+       SALES_TAX = :st, CED = :fed, CONS_PRICE = :cp, EXPENSE = :ex, DISCOUNT = :di,
+       NET_BOOK_PRICE = :np, TOT_NET = :tot, OC_VALUE = :tot, MASTER_PRICES = :mp,
+       PRICE_OVERRIDE = 'N', ROW_VER = ROW_VER + 1, UPDATED_BY = :usr, UPDATED_ON = :now
+     WHERE BRNCH = :b AND ORDER_NO = :n AND ROW_VER = :rv`,
+    {
+      b: brnch,
+      n: ocNo,
+      rv: oc.rowVer,
+      pc: tp.priceCode,
+      rp: b.retailPrice,
+      td: b.tradeDisc,
+      tdp: b.tradeDiscPrice,
+      st: b.salesTax,
+      fed: b.fed,
+      cp: b.consPrice,
+      ex: b.expense,
+      di: b.discount,
+      np: b.netPrice,
+      tot: b.value,
+      mp: JSON.stringify(master),
+      usr: actor.usrid,
+      now: actor.now,
+    },
+  );
+  if (n !== 1) throw Errors.versionConflict();
+  await audit(tx, actor, brnch, ocNo, 'APPLY_TRADE_PRICE', {
+    oldValues: { priceCode: oc.priceCode, prices: oc.prices },
+    newValues: { priceCode: tp.priceCode, prices: master, value: b.value },
   });
   return getOc(tx, brnch, ocNo);
 }

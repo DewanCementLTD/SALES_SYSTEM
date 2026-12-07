@@ -8,6 +8,7 @@ import {
   nextPriceCode,
   parseGeoCode,
   priceBreakdown,
+  suggestPriceCodeBase,
 } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
@@ -81,6 +82,16 @@ export async function effectiveTradePrice(tx, { brnch, customerCode, productCode
   const r = await tx.one(
     `SELECT ${COLS} FROM TRADE_PRICE t ${JOIN} WHERE ${keyWhere} AND ${LIVE} AND t.EF_DATE <= :d
       ORDER BY t.EF_DATE DESC, t.CREATED_ON DESC NULLS LAST, t.AREA_CODE DESC`,
+    { b: brnch, c: customerCode, p: productCode, g: geoCode, d: toDate(date) },
+  );
+  return r ? mapTp(r) : null;
+}
+
+/** The next approved price of the key starting after `date` (to explain why none applies yet). */
+export async function nextTradePrice(tx, { brnch, customerCode, productCode, geoCode, date }) {
+  const r = await tx.one(
+    `SELECT ${COLS} FROM TRADE_PRICE t ${JOIN} WHERE ${keyWhere} AND ${LIVE} AND t.EF_DATE > :d
+      ORDER BY t.EF_DATE, t.AREA_CODE`,
     { b: brnch, c: customerCode, p: productCode, g: geoCode, d: toDate(date) },
   );
   return r ? mapTp(r) : null;
@@ -205,14 +216,15 @@ export async function requestTradePrice(tx, actor, brnch, body, { approval = tru
       `The new price must start after the current one (${latest.AREA_CODE} from ${businessDate(latest.EF_DATE)}); history is never changed`,
     );
   }
-  let code;
-  try {
-    code = nextPriceCode(latest?.AREA_CODE ?? null, body.priceCodeBase);
-  } catch (e) {
-    throw Errors.validation(/** @type {Error} */ (e).message, [
-      { path: 'body.priceCodeBase', message: 'Enter letters for the new price code' },
-    ]);
-  }
+  // a new key gets its letters from the request, else made like the legacy codes (7 Dec 2026)
+  const base =
+    body.priceCodeBase ??
+    suggestPriceCodeBase({
+      customerName: cust.CUSTOMER_NAME,
+      cityName: node.CITY_NAME ?? node.AREA_NAME,
+      productCode: body.productCode,
+    });
+  let code = nextPriceCode(latest?.AREA_CODE ?? null, base);
   for (let i = 0; i < 20; i += 1) {
     const taken = await tx.one(
       'SELECT 1 AS X FROM TRADE_PRICE WHERE BRNCH = :b AND AREA_CODE = :code',
@@ -224,7 +236,12 @@ export async function requestTradePrice(tx, actor, brnch, body, { approval = tru
     if (!taken) break;
     code = nextPriceCode(code);
   }
-  if (code.length > 10) throw Errors.validation(`Price code ${code} is longer than 10 characters`);
+  if (code.length > 10) {
+    throw Errors.validation(
+      `Price code ${code} would be longer than 10 characters; enter shorter code letters`,
+      [{ path: 'body.priceCodeBase', message: 'At most 8 letters' }],
+    );
+  }
 
   const cityNum = g.city && /^\d{1,9}$/.test(g.city) ? Number(g.city) : null;
   await tx.exec(

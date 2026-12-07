@@ -28,6 +28,7 @@ import {
   Send,
   ShieldAlert,
   Split,
+  Tag,
   Trash2,
   Truck,
   Wallet,
@@ -659,6 +660,15 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                   onClick={() => setDialog('price')}
                 >
                   <ShieldAlert className="size-4" /> Request price override
+                </Button>
+              )}
+              {editable && !oc.priceCode && (
+                <Button
+                  variant="outline"
+                  disabled={dirty || !!busy}
+                  onClick={() => run('tp', () => command('apply-trade-price')).catch(() => {})}
+                >
+                  <Tag className="size-4" /> Apply trade price
                 </Button>
               )}
               {oc.status === 'DRAFT' && can('oc.review') && (

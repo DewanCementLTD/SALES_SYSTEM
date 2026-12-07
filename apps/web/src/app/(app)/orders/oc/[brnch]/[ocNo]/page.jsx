@@ -18,6 +18,7 @@ import { useSession } from '@/lib/session';
 const DONE = {
   '': 'OC saved',
   review: 'OC marked reviewed',
+  'apply-trade-price': 'Trade price applied to the OC',
   approve: 'OC approved',
   reject: 'OC returned to draft',
   brvs: 'Payment links saved',

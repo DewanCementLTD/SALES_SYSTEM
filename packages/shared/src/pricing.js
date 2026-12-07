@@ -47,6 +47,31 @@ export function mrpViolation(price, mrp) {
   };
 }
 
+const WORD_SKIP = new Set(['M', 'S', 'MS', 'THE', 'AND', 'OF', 'PVT', 'LTD', 'CO']);
+const letters = (s) =>
+  String(s ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+
+/**
+ * Letters of a new price code, made like the legacy codes (feedback 7 Dec 2026; e.g. ABABDOPS18 =
+ * AB customer initials + ABD Abbottabad + OPS product + version): 2 customer initials, 2–3 city
+ * letters, the product code's letters; at most 8 so the code with its 2-digit version fits 10.
+ * @param {{ customerName?: string|null, cityName?: string|null, productCode?: string|null }} p
+ */
+export function suggestPriceCodeBase({ customerName, cityName, productCode }) {
+  const words = String(customerName ?? '')
+    .toUpperCase()
+    .split(/[^A-Z]+/)
+    .filter((w) => w && !WORD_SKIP.has(w));
+  let initials = words.length >= 2 ? words[0][0] + words[1][0] : (words[0] ?? '').slice(0, 2);
+  if (initials.length < 2) initials = (initials + 'XX').slice(0, 2);
+  const product = letters(productCode).slice(0, 4);
+  const cityLen = Math.max(2, Math.min(3, 8 - initials.length - product.length));
+  const city = (letters(cityName) + 'XXX').slice(0, cityLen);
+  return `${initials}${city}${product}`.slice(0, 8);
+}
+
 /**
  * Next price code for a customer + product + city: the legacy codes end with a version number
  * (ABABDOPS18 → ABABDOPS19). A new key starts at `<base>01`.
@@ -83,6 +108,6 @@ export const zTradePriceRequest = z.object({
     .string()
     .trim()
     .toUpperCase()
-    .regex(/^[A-Z]{2,7}$/, '2–7 letters')
+    .regex(/^[A-Z]{2,8}$/, '2–8 letters (the code is these letters and a 2-digit version)')
     .optional(),
 });

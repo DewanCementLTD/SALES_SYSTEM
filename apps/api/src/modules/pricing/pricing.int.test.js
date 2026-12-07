@@ -97,7 +97,7 @@ describe('trade prices (P1-06)', () => {
     expect(high.json().data.excess).toEqual(expect.any(String));
   });
 
-  it('new key needs a price-code base; lists are branch-scoped', async () => {
+  it('new key: price code made from customer, city and product, or typed; lists are branch-scoped', async () => {
     const maker = await as({ 2: ['SALES_MANAGER'] });
     const body = {
       customerCode: KEY.customer,
@@ -106,13 +106,18 @@ describe('trade prices (P1-06)', () => {
       invoicePrice: '25000',
       efDate: '2026-12-01',
     };
-    expect((await maker.post('/api/v1/pricing/trade-prices', body)).statusCode).toBe(400);
+    // no letters given: made like the legacy codes (feedback 7 Dec 2026)
+    const auto = await maker.post('/api/v1/pricing/trade-prices', body);
+    expect(auto.statusCode, auto.body).toBe(201);
+    expect(auto.json().tradePrice.priceCode).toMatch(/^[A-Z]{4,8}01$/);
+    expect(auto.json().tradePrice.priceCode).toMatch(/OPS01$/);
     const ok = await maker.post('/api/v1/pricing/trade-prices', {
       ...body,
-      priceCodeBase: 'ZZTST',
+      geoCode: 'Z1-T1-A01-C2001',
+      priceCodeBase: 'zztstabc',
     });
     expect(ok.statusCode, ok.body).toBe(201);
-    expect(ok.json().tradePrice.priceCode).toBe('ZZTST01');
+    expect(ok.json().tradePrice.priceCode).toBe('ZZTSTABC01');
 
     await expectNoBranchLeak(t, {
       url: '/api/v1/pricing/trade-prices',

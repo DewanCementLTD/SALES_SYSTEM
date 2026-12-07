@@ -62,18 +62,21 @@ export default async function geoRoutes(app) {
           parentCode: zGeoCode.optional(),
           level: z.coerce.number().int().min(1).max(4).optional(),
           active: z.enum(['true', 'false']).optional(),
+          /** pickers: leave out areas whose cities are all inactive, and levels above them */
+          usable: z.enum(['true']).optional(),
         }),
         response: { 200: zPageOf(zNode) },
       },
     },
     async (request) => {
-      const { brnch, active, ...rest } = request.query;
+      const { brnch, active, usable, ...rest } = request.query;
       const branches = await branchesFor(request, brnch);
       return app.db.read(
         (tx) =>
           repo.listNodes(tx, {
             branches,
             active: active === undefined ? undefined : active === 'true',
+            usable: usable === 'true',
             ...rest,
           }),
         request.txOpts('geo.list'),

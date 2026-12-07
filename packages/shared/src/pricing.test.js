@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { mrpViolation, nextPriceCode, priceBreakdown } from './pricing.js';
+import {
+  mrpViolation,
+  nextPriceCode,
+  priceBreakdown,
+  suggestPriceCodeBase,
+  zTradePriceRequest,
+} from './pricing.js';
 
 describe('trade prices (BR-PRC)', () => {
   it('spec 15.11: company price = MRP − sales tax − FED', () => {
@@ -51,5 +57,31 @@ describe('trade prices (BR-PRC)', () => {
     expect(nextPriceCode('DSMSRSJL1')).toBe('DSMSRSJL2');
     expect(nextPriceCode(null, 'AAKHT')).toBe('AAKHT01');
     expect(() => nextPriceCode(null)).toThrow();
+  });
+});
+
+describe('price code letters (feedback 7 Dec 2026)', () => {
+  it('BR-PRC-01: customer initials + city + product, like the legacy codes, fits 10 with the version', () => {
+    expect(
+      suggestPriceCodeBase({
+        customerName: 'AITMAAD BUILDERS & DEVELOPERS',
+        cityName: 'ABBOTTABAD',
+        productCode: 'OPS',
+      }),
+    ).toBe('ABABBOPS');
+    expect(
+      suggestPriceCodeBase({
+        customerName: 'M/S ROHRI CEMENT (PVT) LTD',
+        cityName: 'Kemari',
+        productCode: 'OPCB',
+      }),
+    ).toBe('RCKEOPCB');
+    expect(
+      suggestPriceCodeBase({ customerName: 'uzair', cityName: 'X', productCode: 'AHAN' }),
+    ).toBe('UZXXAHAN');
+    const base = suggestPriceCodeBase({ customerName: 'A', cityName: '', productCode: 'OPCB' });
+    expect(nextPriceCode(null, base).length).toBeLessThanOrEqual(10);
+    expect(zTradePriceRequest.shape.priceCodeBase.safeParse('rckeopcb').success).toBe(true);
+    expect(zTradePriceRequest.shape.priceCodeBase.safeParse('ABC1').success).toBe(false);
   });
 });

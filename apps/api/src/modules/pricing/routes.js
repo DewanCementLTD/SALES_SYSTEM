@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 import { resolveListBranches } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
+import { cityRates } from '../permits/service.js';
 import * as imp from './import.js';
 import * as rs from './rate-sheets.js';
 import * as svc from './service.js';
@@ -145,22 +146,51 @@ export default async function pricingRoutes(app) {
           'Price that applies on a date: trade price + product period breakdown (BR-PRC-02, BR-TAX-10)',
         querystring: zKey.extend({ date: zIsoDate.optional() }),
         response: {
-          200: z.object({ date: z.string(), tradePrice: zTp.nullable(), period: zPeriod }),
+          200: z.object({
+            date: z.string(),
+            tradePrice: zTp.nullable(),
+            period: zPeriod,
+            /** the city's line of the rate sheet on the date (booking − last freight), if any */
+            cityRate: z
+              .object({
+                sheetDate: z.string(),
+                booking: z.string().nullable(),
+                freight: z.string().nullable(),
+                rate: z.string().nullable(),
+              })
+              .nullable(),
+          }),
         },
       },
     },
     async (request) =>
-      app.db.read(
-        (tx) =>
-          svc.quote(tx, {
-            brnch: request.session.brnch,
-            customerCode: request.query.customer,
-            productCode: request.query.product,
-            geoCode: request.query.geoCode,
-            date: request.query.date ?? today(),
-          }),
-        request.txOpts('pricing.quote'),
-      ),
+      app.db.read(async (tx) => {
+        const date = request.query.date ?? today();
+        const brnch = request.session.brnch;
+        const q = await svc.quote(tx, {
+          brnch,
+          customerCode: request.query.customer,
+          productCode: request.query.product,
+          geoCode: request.query.geoCode,
+          date,
+        });
+        // city-specific reference (feedback 7 Dec 2026): rate sheet line of this city
+        const city = /-C(\d+)$/.exec(request.query.geoCode)?.[1];
+        let cityRate = null;
+        if (city) {
+          const r = await cityRates(tx, brnch, request.query.product, date);
+          const line = r.lines.find((l) => Number(l.areaDoc) === Number(city));
+          if (line && r.sheet) {
+            cityRate = {
+              sheetDate: r.sheet.date,
+              booking: line.booking,
+              freight: line.freight,
+              rate: line.rate,
+            };
+          }
+        }
+        return { ...q, cityRate };
+      }, request.txOpts('pricing.quote')),
   );
 
   app.post(

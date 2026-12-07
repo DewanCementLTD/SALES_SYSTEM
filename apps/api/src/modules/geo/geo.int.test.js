@@ -130,4 +130,18 @@ describe('geography (P1-02)', () => {
     expect((await c.post('/api/v1/geo/nodes', { code: 'Q6', name: 'Nope' })).statusCode).toBe(403);
     expect((await c.get('/api/v1/geo/nodes/1/bad code')).statusCode).toBe(400);
   });
+
+  it('pickers: areas whose cities are all inactive are left out (feedback 7 Dec 2026)', async () => {
+    const c = await as({ 1: ['MARKETING'] });
+    const all = (await c.get('/api/v1/geo/nodes?parentCode=Z1-T8&active=true&pageSize=200')).json();
+    const usable = (
+      await c.get('/api/v1/geo/nodes?parentCode=Z1-T8&active=true&usable=true&pageSize=200')
+    ).json();
+    const codes = usable.items.map((n) => n.geoCode);
+    expect(all.items.map((n) => n.geoCode)).toContain('Z1-T8-A38'); // Malir: every city inactive
+    expect(codes).not.toContain('Z1-T8-A38');
+    expect(codes).toContain('Z1-T8-A39'); // has active cities
+    const zones = (await c.get('/api/v1/geo/nodes?level=1&active=true&usable=true')).json();
+    expect(zones.items.map((n) => n.geoCode)).toContain('Z1');
+  });
 });
