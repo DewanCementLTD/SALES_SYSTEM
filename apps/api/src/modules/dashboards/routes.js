@@ -138,6 +138,16 @@ const zManagement = z.object({
     advances: z.string(),
     advanceCustomers: z.number(),
   }),
+  ledgerRecon: z.array(
+    z.object({
+      brnch: z.number(),
+      runId: z.number().nullable(),
+      status: zN,
+      runDate: zN,
+      diffCount: z.number(),
+      diffTotal: z.string(),
+    }),
+  ),
   topCustomers: z.array(
     z.object({
       brnch: z.number(),

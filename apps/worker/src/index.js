@@ -8,6 +8,7 @@ import { loadConfig } from '@dcl/api/config';
 import { createDb } from '@dcl/api/lib/oracle/db';
 import { expireOverdue } from '@dcl/api/modules/approvals/service';
 import { submitInvoice } from '@dcl/api/modules/fbr/service';
+import { runNightlyIfDue } from '@dcl/api/modules/ledger/recon';
 import { SettingsReader } from '@dcl/api/modules/settings/service';
 import {
   QUEUE_NAMES,
@@ -153,6 +154,8 @@ async function housekeepingLoop() {
         action: 'approvals.expire',
       });
       if (expired) log.info({ expired }, 'approval requests expired');
+      // BR-LED-02: nightly ledger reconciliation (once a day per branch after LEDGER_RECON_HOUR)
+      await runNightlyIfDue(db, { now, log });
     } catch (err) {
       log.error({ err }, 'housekeeping error');
     }

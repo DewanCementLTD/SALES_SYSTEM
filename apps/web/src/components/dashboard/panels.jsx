@@ -19,7 +19,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import Link from 'next/link';
-import { BarList, DayBars, Flag, Kpi } from './widgets';
+import { BarList, DayBars, Flag, Kpi, ReconFlag } from './widgets';
 import { ProblemAlert, Section } from '@/components/common/page';
 import { api } from '@/lib/api';
 import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
@@ -334,6 +334,31 @@ export function ManagementDashboard({ brnch }) {
         </Section>
       </div>
       <div className="grid gap-6 xl:grid-cols-3">
+        <Section
+          title="Ledger reconciliation"
+          icon={Scale}
+          className="xl:col-span-3"
+          actions={
+            <Link href="/accounts/ledger-recon" className="text-xs text-primary hover:underline">
+              Open
+            </Link>
+          }
+        >
+          <ul className="grid gap-3 sm:grid-cols-2" aria-label="Ledger reconciliation by branch">
+            {d.ledgerRecon.map((r) => (
+              <li key={r.brnch} className="flex items-center gap-3 text-sm">
+                <span className="flex-1">
+                  Branch .{r.brnch}
+                  <span className="block text-xs text-muted-foreground">
+                    {r.runDate ? `Last run ${fmtDate(r.runDate)}` : 'No run yet'}
+                    {r.diffCount ? ` · ${r.diffCount} difference(s), ${fmtPKR(r.diffTotal)}` : ''}
+                  </span>
+                </span>
+                <ReconFlag status={r.status} />
+              </li>
+            ))}
+          </ul>
+        </Section>
         <Section title="Dispatch by product" icon={TrendingUp}>
           <BarList
             label="Dispatch month to date by product"

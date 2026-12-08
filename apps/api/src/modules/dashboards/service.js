@@ -20,6 +20,7 @@ import {
 import { branchFilter } from '../../lib/branch-scope.js';
 import { BRV_STATUS_SQL } from '../brv/repo.js';
 import { available } from '../ledger/balance.js';
+import { latestRuns } from '../ledger/recon.js';
 import { permitValueSql } from '../permits/sql.js';
 import { board } from '../plant/gate.js';
 
@@ -360,6 +361,15 @@ export async function management(tx, { branches, now }) {
     lb.binds,
   );
   const tgtZone = new Map(tgt.byZone.map((z) => [z.zone, z.qty]));
+  // BR-LED-02: LEDGER_RECON tile = latest reconciliation run per branch
+  const ledgerRecon = (await latestRuns(tx, branches)).map((r) => ({
+    brnch: r.brnch,
+    runId: r.runId ?? null,
+    status: r.status ?? null,
+    runDate: r.runDate ?? null,
+    diffCount: r.diffCount ?? 0,
+    diffTotal: r.diffTotal ?? '0.00',
+  }));
   return {
     asOf: now,
     today,
@@ -400,6 +410,7 @@ export async function management(tx, { branches, now }) {
       advances: money(bal.ADV),
       advanceCustomers: Number(bal.AN),
     },
+    ledgerRecon,
     topCustomers: top.map((r) => ({
       brnch: Number(r.BRNCH),
       customerCode: r.CUSTOMER_CODE,

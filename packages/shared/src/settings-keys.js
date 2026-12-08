@@ -9,6 +9,13 @@
 /** @type {SettingDef[]} */
 const DEFS = [
   {
+    key: 'LEDGER_RECON_HOUR',
+    def: '2',
+    type: 'NUMBER',
+    rule: 'BR-LED-02',
+    descr: 'Hour of the night (Karachi time, 0-23) when the worker reconciles the ledgers',
+  },
+  {
     key: 'DO_RATE_LOCK_DAYS',
     def: '14',
     type: 'NUMBER',

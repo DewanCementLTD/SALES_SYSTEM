@@ -1,6 +1,7 @@
 'use client';
 // Dashboard building blocks (P5-09): KPI tile, day bars (one series), horizontal bar list with an
 // optional target tick. Plain SVG/CSS, no chart library; every chart has a table view.
+import { AlertTriangle, CheckCircle2, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
@@ -185,4 +186,27 @@ export function Flag({ tone, icon: Icon, children }) {
       {children}
     </span>
   );
+}
+
+/** BR-LED-02 reconciliation status (icon + text). */
+export function ReconFlag({ status }) {
+  if (status === 'OK')
+    return (
+      <Flag tone="good" icon={CheckCircle2}>
+        Agrees
+      </Flag>
+    );
+  if (status === 'DIFF')
+    return (
+      <Flag tone="bad" icon={AlertTriangle}>
+        Differences
+      </Flag>
+    );
+  if (status === 'FAILED')
+    return (
+      <Flag tone="warn" icon={XCircle}>
+        Failed
+      </Flag>
+    );
+  return <Flag tone="info">Not run yet</Flag>;
 }

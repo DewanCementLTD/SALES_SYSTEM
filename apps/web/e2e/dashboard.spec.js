@@ -27,3 +27,27 @@ test('P5-09: sales and management dashboards on Home', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Top customers this month' })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/61-dashboard-management.png`, fullPage: true });
 });
+
+test('P5-10: ledger reconciliation — run now, see the result and the dashboard tile', async ({
+  page,
+}) => {
+  await page.goto('/login');
+  await page.getByLabel('User ID').fill(USER);
+  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(/Good/);
+  await page.goto('/accounts/ledger-recon');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Ledger reconciliation' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: /Run now/ }).click();
+  await expect(page).toHaveURL(/run=\d+/);
+  await expect(page.getByRole('heading', { name: /^Run \d+ · / })).toBeVisible();
+  await expect(page.getByText(/documents, \d+ ledger rows checked/)).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/62-ledger-recon.png`, fullPage: true });
+
+  await page.goto('/?board=management');
+  await expect(page.getByRole('list', { name: 'Ledger reconciliation by branch' })).toContainText(
+    'Branch .1',
+  );
+});

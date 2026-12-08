@@ -216,6 +216,13 @@ export const NAV = [
         phase: 'P4',
         built: true,
       },
+      {
+        label: 'Ledger reconciliation',
+        href: '/accounts/ledger-recon',
+        perm: ['ledger.recon'],
+        phase: 'P5',
+        built: true,
+      },
     ],
   },
   {

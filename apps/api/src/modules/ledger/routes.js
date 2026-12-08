@@ -2,8 +2,11 @@
 // Read-only: ledger rows are posted by the document services in their own transactions.
 import { P, businessDate, zBrnch, zIsoDate } from '@dcl/shared';
 import { z } from 'zod';
+import { resolveListBranches } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
+import { recordAudit } from '../audit/service.js';
 import * as balance from './balance.js';
+import * as recon from './recon.js';
 import * as ledger from './service.js';
 
 const zCode = z
@@ -29,6 +32,50 @@ const zLine = z.object({
   qtyTon: z.string().nullable(),
   glCode: z.string().nullable(),
   reversalOf: z.number().nullable(),
+});
+
+// BR-LED-02 reconciliation runs (P5-10)
+const zRun = z.object({
+  runId: z.number(),
+  brnch: z.number(),
+  runDate: z.string(),
+  kind: z.string(),
+  status: z.string(),
+  startedOn: z.date(),
+  finishedOn: z.date().nullable(),
+  runBy: z.string(),
+  docsChecked: z.number(),
+  rowsChecked: z.number(),
+  rowsUnchecked: z.number(),
+  diffCount: z.number(),
+  diffTotal: zMoneyS,
+  customersDiff: z.number(),
+  error: z.string().nullable(),
+});
+const zRunFull = zRun.extend({
+  diffs: z.array(
+    z.object({
+      lineNo: z.number(),
+      brnch: z.number(),
+      ledgerType: z.string(),
+      customerCode: z.string(),
+      customerName: z.string().nullable(),
+      group: z.string(),
+      ref: z.string(),
+      expected: zMoneyS,
+      actual: zMoneyS,
+      diff: zMoneyS,
+      note: z.string().nullable(),
+    }),
+  ),
+  byCustomer: z.array(
+    z.object({
+      brnch: z.number(),
+      customerCode: z.string(),
+      ledgerType: z.string(),
+      diff: zMoneyS,
+    }),
+  ),
 });
 
 const zCommitment = z.object({
@@ -158,6 +205,90 @@ export default async function ledgerRoutes(app) {
         }),
         request.txOpts('customer.balance'),
       );
+    },
+  );
+
+  const reconBranches = async (request, brnch) =>
+    resolveListBranches(
+      {
+        brnch: request.session.brnch,
+        allowedBranches: await request.authz.branchesWith(P.ledger.recon),
+      },
+      brnch,
+    );
+
+  app.get(
+    '/ledger/recon/runs',
+    {
+      config: { permission: P.ledger.recon },
+      schema: {
+        tags: ['ledger'],
+        summary: 'Ledger reconciliation runs, newest first (BR-LED-02)',
+        querystring: z.object({
+          brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
+        }),
+        response: { 200: z.object({ items: z.array(zRun) }) },
+      },
+    },
+    async (request) => {
+      const branches = await reconBranches(request, request.query.brnch);
+      return app.db.read(
+        async (tx) => ({ items: await recon.listRuns(tx, branches) }),
+        request.txOpts('ledger.recon.list'),
+      );
+    },
+  );
+
+  app.get(
+    '/ledger/recon/runs/:runId',
+    {
+      config: { permission: P.ledger.recon },
+      schema: {
+        tags: ['ledger'],
+        summary: 'One reconciliation run with its differences per document and per customer',
+        params: z.object({ runId: z.coerce.number().int().positive() }),
+        response: { 200: zRunFull },
+      },
+    },
+    async (request) => {
+      const branches = await request.authz.branchesWith(P.ledger.recon);
+      return app.db.read(
+        (tx) => recon.getRun(tx, branches, request.params.runId),
+        request.txOpts('ledger.recon.get'),
+      );
+    },
+  );
+
+  app.post(
+    '/ledger/recon/run',
+    {
+      config: { permission: P.ledger.recon },
+      schema: {
+        tags: ['ledger'],
+        summary: 'Reconcile the ledgers of a branch now (manual run; the worker runs nightly)',
+        body: z.object({ brnch: zBrnch.optional() }),
+        response: { 201: zRunFull },
+      },
+    },
+    async (request, reply) => {
+      const [brnch] = await reconBranches(request, request.body.brnch);
+      const run = await app.db.withTx(async (tx) => {
+        const r = await recon.runRecon(tx, {
+          brnch,
+          kind: 'MANUAL',
+          usrid: request.session.usrid,
+          now: app.clock.now(),
+        });
+        await recordAudit(tx, request.ctx(), {
+          entity: 'LEDGER_RECON_RUN',
+          key: String(r.runId),
+          action: 'RUN',
+          brnch,
+          newValues: { status: r.status, diffCount: r.diffCount, diffTotal: r.diffTotal },
+        });
+        return r;
+      }, request.txOpts('ledger.recon.run'));
+      return reply.status(201).send(run);
     },
   );
 }

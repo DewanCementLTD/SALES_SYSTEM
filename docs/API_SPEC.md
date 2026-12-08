@@ -370,12 +370,16 @@ Built 23 Nov 2026 (P3-07): `GET /invoices?brnch=&status=&customer=&from=&to=` (s
 
 ## 13. Ledger
 
-| Method | Path                                    | Permission     | Notes                                                 |
-| ------ | --------------------------------------- | -------------- | ----------------------------------------------------- |
-| GET    | `/ledger/{brnch}/{customerCode}?type=DO | DC&from=&to=`  | `ledger.view`                                         | `{ opening, lines: [{ entryDate, docType, docNo, narration, debit, credit, running, link }], closing, totals }` |
-| GET    | `/ledger/recon?brnch=&date=`            | `ledger.recon` | Last nightly reconciliation result (P5-10, BR-LED-02) |
+| Method | Path                                    | Permission     | Notes                                              |
+| ------ | --------------------------------------- | -------------- | -------------------------------------------------- |
+| GET    | `/ledger/{brnch}/{customerCode}?type=DO | DC&from=&to=`  | `ledger.view`                                      | `{ opening, lines: [{ entryDate, docType, docNo, narration, debit, credit, running, link }], closing, totals }` |
+| GET    | `/ledger/recon/runs?brnch=<n>           | all`           | `ledger.recon`                                     | Reconciliation runs, newest first (P5-10, BR-LED-02)                                                            |
+| GET    | `/ledger/recon/runs/{runId}`            | `ledger.recon` | One run: differences per document and per customer |
+| POST   | `/ledger/recon/run`                     | `ledger.recon` | `{ brnch? }` → 201 run (manual; audited)           |
 
 Statement (built 23 Nov 2026): `GET /ledger/{brnch}/{customerCode}?type=DC|DO&from=YYYY-MM-DD&to=YYYY-MM-DD` (type defaults to DC) → `{ brnch, customerCode, customerName, ledgerType, from, to, opening, lines: [{ ledgerId, entryDate, docType, docYear, docNo, docLine, entryKind, narration, debit, credit, running, qtyTon, glCode, reversalOf }], totals: { debit, credit }, closing }`. Running = previous + debit − credit (positive = receivable, negative = advance). More than 5,000 lines in the range → 422 (choose a shorter range). Ledger rows are written only by the document services, inside their own transaction (`ledger.post`); there is no POST endpoint.
+
+Reconciliation (built 8 Dec 2026, P5-10, BR-LED-02): for each new-system document the net it should have on the DO / DC ledger is recomputed from its source and compared with its CUSTOMER_LEDGER rows, per branch, ledger, customer and document. Groups: BRV (verified → Cr amount, bounced → Dr amount, rows BRV + BOUNCE), DO (current DO_VALUE; DOA advice rows; cancelled → value − undispatched tons × rate, rows DO + DOA + CXL), PERMIT (current value incl. PMT-A; the early `<permit>-n` DOA rows; cancelled → value − undispatched area amounts), INV (DC: sale proceeds + WHT, 0 when cancelled; DO memo rows 0), NOTE (CN Cr / DN Dr net amount; transfers Dr A / Cr B). Other rows (OPENING …) are counted as unchecked. Run = `{ runId, brnch, runDate, kind: NIGHTLY|MANUAL, status: OK|DIFF|FAILED, startedOn, finishedOn, runBy, docsChecked, rowsChecked, rowsUnchecked, diffCount, diffTotal (sum of |diff|), customersDiff, error }`; the detail adds `diffs: [{ lineNo, ledgerType, customerCode, customerName, group, ref, expected, actual, diff (= actual − expected), note }]` (largest first, max 2,000 stored) and `byCustomer`. The worker runs each branch once a day after setting LEDGER_RECON_HOUR [2] (Karachi time); a failed run is stored as FAILED. `GET /dashboards/management` carries `ledgerRecon: [{ brnch, runId, status, runDate, diffCount, diffTotal }]` (latest run per branch, the LEDGER_RECON tile).
 
 ## 14. Notes, transfers, incentives, targets
 
