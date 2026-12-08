@@ -13,6 +13,11 @@ export const SSE_CHANNELS = Object.freeze([
   'dashboard.management',
 ]);
 
+/** Routes whose commands change a dashboard figure. */
+const DASHBOARD_SOURCES =
+  /^\/api\/v1\/(srf|oc|brv|permits|do|plant|invoices|notes|approvals|targets)(\/|$)/;
+const DASHBOARD_PING_MS = 3000;
+
 export class SseHub {
   constructor() {
     /** @type {Set<{ send: (ev: string, data: unknown) => void, channels: Set<string>, branches: number[], userId: number }>} */
@@ -41,6 +46,21 @@ export class SseHub {
 export default fp(async (app) => {
   const hub = new SseHub();
   app.decorate('sse', hub);
+
+  // Dashboards (P5-09): a successful command on a document that feeds a dashboard tells the
+  // dashboards of that branch to refresh (at most once per DASHBOARD_PING_MS per branch).
+  const last = new Map();
+  app.addHook('onResponse', async (request, reply) => {
+    if (request.method === 'GET' || reply.statusCode >= 400) return;
+    const m = DASHBOARD_SOURCES.exec(request.routeOptions?.url ?? '');
+    const brnch = request.session?.brnch;
+    if (!m || !brnch || hub.size === 0) return;
+    const now = Date.now();
+    if (now - (last.get(brnch) ?? 0) < DASHBOARD_PING_MS) return;
+    last.set(brnch, now);
+    for (const ch of ['dashboard.sales', 'dashboard.plant', 'dashboard.management'])
+      hub.publish(ch, { brnch }, { source: m[1] });
+  });
 
   app.get(
     '/api/v1/events',

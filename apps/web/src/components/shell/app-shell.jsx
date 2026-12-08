@@ -17,7 +17,9 @@ function useLiveEvents(enabled) {
   const qc = useQueryClient();
   useEffect(() => {
     if (!enabled || typeof EventSource === 'undefined') return undefined;
-    const es = new EventSource('/api/v1/events?channels=notifications,approvals,plant.board');
+    const es = new EventSource(
+      '/api/v1/events?channels=notifications,approvals,plant.board,dashboard.sales,dashboard.plant,dashboard.management',
+    );
     es.addEventListener('notifications', () =>
       qc.invalidateQueries({ queryKey: qk.notifications }),
     );
@@ -26,6 +28,9 @@ function useLiveEvents(enabled) {
       qc.invalidateQueries({ queryKey: ['plant'] }); // weight / exit overrides decided
     });
     es.addEventListener('plant.board', () => qc.invalidateQueries({ queryKey: ['plant'] }));
+    // dashboards (P5-09): a document changed in this branch
+    for (const ch of ['dashboard.sales', 'dashboard.plant', 'dashboard.management'])
+      es.addEventListener(ch, () => qc.invalidateQueries({ queryKey: ['dashboards'] }));
     return () => es.close();
   }, [enabled, qc]);
 }
