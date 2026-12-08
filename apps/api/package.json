@@ -12,6 +12,7 @@
     "test:int": "vitest run --project integration",
     "db:migrate": "node --env-file-if-exists=../../.env src/cli/migrate.js",
     "db:seed": "node --env-file-if-exists=../../.env src/cli/seed.js",
+    "legacy:users": "node --env-file-if-exists=../../.env src/cli/legacy-users.js",
     "openapi": "node --env-file-if-exists=../../.env src/cli/openapi.js"
   },
   "dependencies": {

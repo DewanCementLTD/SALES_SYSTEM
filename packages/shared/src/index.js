@@ -36,3 +36,4 @@ export * from './share.js';
 export * from './dashboard.js';
 export * from './recon.js';
 export * from './dataquality.js';
+export * from './legacy-access.js';
