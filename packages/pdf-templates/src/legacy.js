@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { html, raw } from './html.js';
 
-const LOGO = `data:image/png;base64,${readFileSync(new URL('../assets/dewan-logo.png', import.meta.url)).toString('base64')}`;
+/** The group (YDC / Dewan) calligraphy logo, white on transparent: darkened with a CSS filter. */
+export const LOGO = `data:image/png;base64,${readFileSync(new URL('../assets/dewan-logo.png', import.meta.url)).toString('base64')}`;
 
 export const LEGACY_CSS = `
   @page { size: A4; margin: 10mm 10mm 14mm 10mm; }

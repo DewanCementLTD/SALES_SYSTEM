@@ -93,6 +93,20 @@ export async function list(tx, o) {
     where.push(`${BRV_STATUS_SQL} = :st`);
     binds.st = o.status;
   }
+  if (o.instCodes) {
+    // { brnch: [codes] }: each code is a bind variable (BR-BRV-05 bounce list)
+    const parts = [];
+    Object.entries(o.instCodes).forEach(([b, codes], i) => {
+      if (!codes.length) return;
+      const names = codes.map((c, j) => {
+        binds[`ic${i}_${j}`] = c;
+        return `:ic${i}_${j}`;
+      });
+      binds[`ib${i}`] = Number(b);
+      parts.push(`(r.BRNCH = :ib${i} AND r.INST_CODE IN (${names.join(', ')}))`);
+    });
+    where.push(parts.length ? `(${parts.join(' OR ')})` : '1 = 0');
+  }
   if (o.customer) {
     where.push('r.CUSTOMER_CODE = :cu');
     binds.cu = o.customer;

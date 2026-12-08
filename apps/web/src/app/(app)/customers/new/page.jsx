@@ -2,7 +2,7 @@
 
 // New customer (PRD 4.2, mockup page 1 layout): placement decides the code (BR-CUS-03, shown as a
 // preview), the customer then waits for approval by someone else (BR-CUS-02).
-import { CUSTOMER_FIELDS, CUSTOMER_TABS, zCustomerCreate } from '@dcl/shared';
+import { CUSTOMER_CREATE_FIELDS, CUSTOMER_TABS, zCustomerCreate } from '@dcl/shared';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, UserPlus } from 'lucide-react';
@@ -40,7 +40,7 @@ export default function NewCustomerPage() {
     defaultValues: {
       geoCode: '',
       zoneCode: '',
-      ...Object.fromEntries(CUSTOMER_FIELDS.map((f) => [f.name, initialValue(f, null)])),
+      ...Object.fromEntries(CUSTOMER_CREATE_FIELDS.map((f) => [f.name, initialValue(f, null)])),
       notifySms: true,
     },
   });
@@ -121,7 +121,7 @@ export default function NewCustomerPage() {
           {CREATE_TABS.map((tab) => (
             <Section key={tab} title={CUSTOMER_TABS.find((x) => x.id === tab).label}>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {CUSTOMER_FIELDS.filter((f) => f.tab === tab).map((f) => (
+                {CUSTOMER_CREATE_FIELDS.filter((f) => f.tab === tab).map((f) => (
                   <FieldInput
                     key={f.name}
                     f={f}

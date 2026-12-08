@@ -51,7 +51,9 @@ export default function ChangePasswordPage() {
         method: 'POST',
         body: { currentPassword: v.currentPassword, newPassword: v.newPassword },
       });
-      await qc.invalidateQueries({ queryKey: qk.me });
+      // drop the cached /auth/me (it still says mustChangePassword: true): the app shell would
+      // otherwise redirect straight back here before refetching it
+      qc.removeQueries({ queryKey: qk.me });
       toast.success('Password changed');
       router.replace('/');
     } catch (e) {

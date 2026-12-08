@@ -171,7 +171,7 @@ P1-03 implementation notes:
 
 Built 23 Nov 2026. `PUT`, `submit` and `cancel` need `If-Match` (ETag from GET). Create body = the body below + `destGeoCode` (destination city, required: the draft OC takes the trade price of customer + product + this city on the submit date; no trade price → OC built with zero prices, BR-OC-02 override). `qtyTon` and schedule quantities have up to 2 decimals (legacy NUMBER(8,2)). `taxProfile` fields and `doHandoverTo` default from the customer when left empty (BR-SRF-04). Response = SRF with `srfNo` (string), `status`, `rowVer`, `contractValidTo` (BR-SRF-07), `ocNo`, `schedule`. Submit → `{ srf, oc: { ocNo, priced, priceCode, value } }`. Legacy SRFs without DOC_STATUS read as CONVERTED (an OC exists) or SUBMITTED.
 
-`GET /files?entity=&key={brnch}|{no}` (print permission of the entity) lists a document's stored files `{ items: [{ attId, fileName, sizeBytes, uploadedOn }] }`; download with `GET /files/{attId}`.
+`GET /files?entity=&key={brnch}|{no}` (also `{brnch}|{doType}|{doNo}` and batch keys; print permission of the entity) lists a document's stored files `{ items: [{ attId, fileName, sizeBytes, uploadedOn }] }`; download with `GET /files/{attId}`.
 
 SRF body (create):
 
@@ -241,18 +241,18 @@ Confirm response:
 
 ## 8. BRV
 
-| Method | Path                                             | Permission   | Notes                                                                                                         |
-| ------ | ------------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------- |
-| GET    | `/brv?brnch=&status=&customer=&bank=&from=&to=`  | `brv.view`   |                                                                                                               |
-| GET    | `/brv/verification-queue?brnch=&bank=&from=&to=` | `brv.verify` | ENTERED, oldest first                                                                                         |
-| GET    | `/brv/{brnch}/{receiptNo}`                       | `brv.view`   | + `linkedOcs` (ORDER_CONFIRM_BRV)                                                                             |
-| POST   | `/brv`                                           | `brv.create` | ENTERED                                                                                                       |
-| PUT    | `/brv/{brnch}/{receiptNo}`                       | `brv.update` | ENTERED only                                                                                                  |
-| POST   | `…/verify`                                       | `brv.verify` | `{ method, bankRef, remarks }`; maker-checker; posts ledger                                                   |
-| POST   | `…/bounce`                                       | `brv.bounce` | `{ reason, returnDate }`; returns impacted OCs/DOs                                                            |
-| POST   | `…/clear`                                        | `brv.verify` | `{ clearDate }`; VERIFIED → CLEARED (no ledger effect)                                                        |
-| POST   | `…/cancel`                                       | `brv.cancel` | `{ reason }`; ENTERED only (BR-BRV-06)                                                                        |
-| POST   | `…/receipt`                                      | `brv.print`  | Queues the receipt PDF → 202 `{ outboxId, entityKey }`; file in `GET /files?entity=CASH_CHEQUE_RECEIPTS&key=` |
+| Method | Path                                             | Permission   | Notes                                                                                                              |
+| ------ | ------------------------------------------------ | ------------ | ------------------------------------------------------------------------------------------------------------------ |
+| GET    | `/brv?brnch=&status=&customer=&bank=&from=&to=`  | `brv.view`   | `bounceable=true`: only instruments that can bounce (BRV_CLEARING_INSTRUMENTS, BR-BRV-05)                          |
+| GET    | `/brv/verification-queue?brnch=&bank=&from=&to=` | `brv.verify` | ENTERED, oldest first                                                                                              |
+| GET    | `/brv/{brnch}/{receiptNo}`                       | `brv.view`   | + `linkedOcs` (ORDER_CONFIRM_BRV), `bounceable` (instrument in BRV_CLEARING_INSTRUMENTS, BR-BRV-05)                |
+| POST   | `/brv`                                           | `brv.create` | ENTERED                                                                                                            |
+| PUT    | `/brv/{brnch}/{receiptNo}`                       | `brv.update` | ENTERED only                                                                                                       |
+| POST   | `…/verify`                                       | `brv.verify` | `{ method, bankRef, remarks }`; maker-checker; posts ledger                                                        |
+| POST   | `…/bounce`                                       | `brv.bounce` | `{ reason, returnDate }`; returns impacted OCs/DOs; 422 BR-BRV-05 when the instrument cannot bounce (cash, online) |
+| POST   | `…/clear`                                        | `brv.verify` | `{ clearDate }`; VERIFIED → CLEARED (no ledger effect)                                                             |
+| POST   | `…/cancel`                                       | `brv.cancel` | `{ reason }`; ENTERED only (BR-BRV-06)                                                                             |
+| POST   | `…/receipt`                                      | `brv.print`  | Queues the receipt PDF → 202 `{ outboxId, entityKey }`; file in `GET /files?entity=CASH_CHEQUE_RECEIPTS&key=`      |
 
 Built 23 Nov 2026. Every BRV has `CASH_CHEQ_CD = 'Q'` (all legacy rows), so paths use `{brnch}/{receiptNo}`. Commands need `If-Match`. Body: `{ brnch (create only), brvDate, customerCode, instCode, category (CATEGORY_TYPE A–D), bankCode (customer's bank), chequeNo, chequeDate, depositAccount (COMPANY_BANK code, required), amount, salesTax, tax, freight, fundFrom, transporter, depositor, city, remarks }`. Verify credits the DO and DC ledgers (entry date = BRV date); bounce returns `{ brv, impact: { releasedOcs, confirmedOcs } }`: links of OCs not yet confirmed are set to 0 (`ORDER_CONFIRM_BRV.AMOUNT`, never deleted), confirmed OCs are listed for the BR-PRC-08 follow-up (P2-07). Legacy BRVs read as VERIFIED (RETURN_CD P), CLEARED (C) or BOUNCED (R); `RETURN_CD` is kept in sync.
 

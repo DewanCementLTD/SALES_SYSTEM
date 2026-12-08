@@ -575,27 +575,30 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
                 </Button>
               </div>
             )}
-            {act && ['VERIFIED', 'CLEARED'].includes(status) && can('brv.bounce') && (
-              <>
-                <div className="space-y-1">
-                  <Label htmlFor="return-date">Return date (for bounce)</Label>
-                  <Input
-                    id="return-date"
-                    type="date"
-                    value={returnDate}
-                    onChange={(e) => setReturnDate(e.target.value)}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="text-danger"
-                  onClick={() => setDialog('bounce')}
-                >
-                  <RotateCcw className="size-4" /> Cheque bounced
-                </Button>
-              </>
-            )}
+            {act &&
+              ['VERIFIED', 'CLEARED'].includes(status) &&
+              brv?.bounceable &&
+              can('brv.bounce') && (
+                <>
+                  <div className="space-y-1">
+                    <Label htmlFor="return-date">Return date (for bounce)</Label>
+                    <Input
+                      id="return-date"
+                      type="date"
+                      value={returnDate}
+                      onChange={(e) => setReturnDate(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-danger"
+                    onClick={() => setDialog('bounce')}
+                  >
+                    <RotateCcw className="size-4" /> Cheque bounced
+                  </Button>
+                </>
+              )}
             {act && status === 'ENTERED' && can('brv.cancel') && (
               <Button
                 type="button"

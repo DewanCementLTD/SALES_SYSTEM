@@ -10,6 +10,13 @@ import {
   zCustomerPatch,
 } from './customers.js';
 
+const TAX_IDS = {
+  cnic: '42101-1234567-1',
+  ntn: '1234567-8',
+  strn: '1234567890123',
+  phone: '021-1234567',
+};
+
 describe('customers (BR-CUS)', () => {
   it('BR-CUS-03: one-character zone gives Z-TT-AA-NNN (11 chars)', () => {
     const p = customerCodePrefix({ zone: '9', territory: '2', area: '1' });
@@ -89,9 +96,24 @@ describe('customers (BR-CUS)', () => {
   it('create needs name, channel and a geography node', () => {
     expect(zCustomerCreate.safeParse({ customerName: 'A' }).success).toBe(false);
     expect(
-      zCustomerCreate.safeParse({ customerName: 'A B', channelCode: '001', geoCode: 'Z1-T1-A01' })
-        .success,
+      zCustomerCreate.safeParse({
+        customerName: 'A B',
+        channelCode: '001',
+        geoCode: 'Z1-T1-A01',
+        ...TAX_IDS,
+      }).success,
     ).toBe(true);
+  });
+
+  it('BR-CUS-09: a new customer needs CNIC, NTN, STRN and phone', () => {
+    const base = { customerName: 'A B', channelCode: '001', geoCode: 'Z1-T1-A01', ...TAX_IDS };
+    for (const k of ['cnic', 'ntn', 'strn', 'phone']) {
+      const r = zCustomerCreate.safeParse({ ...base, [k]: '' });
+      expect(r.success, k).toBe(false);
+      expect(r.error.issues.some((i) => i.path[0] === k)).toBe(true);
+    }
+    // editing a legacy customer without them stays possible
+    expect(zCustomerPatch.safeParse({ address1: 'x' }).success).toBe(true);
   });
 
   it('BR-CUS-02: tax and contact-number fields need approval; address does not', () => {

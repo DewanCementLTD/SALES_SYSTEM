@@ -103,11 +103,43 @@ export function ReasonDialog({
   );
 }
 
+/**
+ * Copy text. `navigator.clipboard` exists only on https/localhost; the app is also opened over plain
+ * http on the LAN (http://10.0.0.173), so fall back to a hidden textarea + execCommand('copy').
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text) {
+  try {
+    if (window.isSecureContext && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through to the textarea copy
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  // inside a modal dialog the focus trap keeps focus in the dialog: append to the open dialog
+  (document.querySelector('[role="dialog"]') ?? document.body).appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
 /** Shows a one-time secret (temporary password) with a copy button. */
 export function OneTimeSecretDialog({ open, onOpenChange, title, secret, note }) {
   const copy = async () => {
-    await navigator.clipboard.writeText(secret);
-    toast.success('Copied');
+    if (await copyText(secret)) toast.success('Copied');
+    else toast.error('Could not copy — select the password and press Ctrl+C');
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

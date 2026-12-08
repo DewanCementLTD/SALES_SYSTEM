@@ -165,8 +165,21 @@ export const CUSTOMER_FIELDS = Object.freeze([
 
 const FIELD_DEF = { key: [], fields: CUSTOMER_FIELDS };
 
+/** BR-CUS-09: fields a new customer cannot be saved without (legacy customers may lack them). */
+export const CUSTOMER_CREATE_REQUIRED = Object.freeze(['cnic', 'ntn', 'strn', 'phone']);
+
+/** Fields of the new-customer form: CUSTOMER_FIELDS with BR-CUS-09 marked required. */
+export const CUSTOMER_CREATE_FIELDS = Object.freeze(
+  CUSTOMER_FIELDS.map((f) =>
+    CUSTOMER_CREATE_REQUIRED.includes(f.name) ? { ...f, required: true } : f,
+  ),
+);
+
 /** Create body: fields + where the customer sits (geography decides the code, BR-CUS-03). */
-export const zCustomerCreate = masterBodySchema(FIELD_DEF, 'update').extend({
+export const zCustomerCreate = masterBodySchema(
+  { key: [], fields: CUSTOMER_CREATE_FIELDS },
+  'update',
+).extend({
   geoCode: z.string().trim().max(50),
   // customer zone (ZONE_DESC); default = the geography zone when ZONE_DESC has it (Hattar)
   zoneCode: z

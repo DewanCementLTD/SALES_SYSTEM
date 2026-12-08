@@ -79,6 +79,8 @@ const zListQuery = zPageQuery.extend({
   bank: z.string().max(6).optional(),
   from: zIsoDate.optional(),
   to: zIsoDate.optional(),
+  // BR-BRV-05: only instruments that can bounce (setting BRV_CLEARING_INSTRUMENTS per branch)
+  bounceable: z.enum(['true', 'false']).optional(),
 });
 
 /** @param {import('fastify').FastifyInstance} app */
@@ -107,9 +109,18 @@ export default async function brvRoutes(app) {
       },
     },
     async (request) => {
-      const { brnch, ...rest } = request.query;
+      const { brnch, bounceable, ...rest } = request.query;
       const branches = await branchesFor(request, P.brv.view, brnch);
-      return app.db.read((tx) => repo.list(tx, { branches, ...rest }), request.txOpts('brv.list'));
+      return app.db.read(
+        async (tx) =>
+          repo.list(tx, {
+            branches,
+            ...rest,
+            instCodes:
+              bounceable === 'true' ? await svc.clearingCodesByBranch(tx, branches) : undefined,
+          }),
+        request.txOpts('brv.list'),
+      );
     },
   );
 
@@ -145,19 +156,22 @@ export default async function brvRoutes(app) {
         response: {
           200: zBrv.extend({
             linkedOcs: z.array(z.object({ ocNo: z.string(), amount: zN, status: z.string() })),
+            // BR-BRV-05: the instrument goes through bank clearing (cheque…), so it can bounce
+            bounceable: z.boolean(),
           }),
         },
       },
     },
     async (request, reply) => {
       const { brnch, receiptNo } = request.params;
-      const brv = await app.db.read(
-        async (tx) => ({
-          ...(await svc.getBrv(tx, brnch, receiptNo)),
+      const brv = await app.db.read(async (tx) => {
+        const b = await svc.getBrv(tx, brnch, receiptNo);
+        return {
+          ...b,
           linkedOcs: await repo.linkedOcs(tx, brnch, receiptNo),
-        }),
-        request.txOpts('brv.get'),
-      );
+          bounceable: await svc.canBounce(tx, brnch, b.instCode),
+        };
+      }, request.txOpts('brv.get'));
       reply.header('etag', etag(brv.rowVer));
       return brv;
     },

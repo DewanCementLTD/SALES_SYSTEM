@@ -23,6 +23,9 @@ describe('print templates (P0-15)', () => {
   it('renders letterhead, run time in Karachi, escaped customer, barcode and signed QR', async () => {
     const out = await renderTemplate('sample', data, { runAt, qrSecret });
     expect(out.html).toContain('Dewan Cement Limited');
+    // group logo on every letterhead (reports, receipts, OC), not the 'DCL' text mark
+    expect(out.html).toContain('<img class="logo" src="data:image/png;base64,');
+    expect(out.html).not.toContain('class="mark"');
     expect(out.html).toContain('No. 22746000013');
     expect(out.html).toContain('Printed 20-11-2026 11:30');
     expect(out.html).toContain('Al-Haram &lt;Building&gt; Materials');

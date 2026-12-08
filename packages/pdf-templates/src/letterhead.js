@@ -2,14 +2,14 @@
 // "system generated" footer, optional CANCELLED watermark (BR-DO-03). A4 portrait.
 import { BRANCHES, displayDateTime } from '@dcl/shared';
 import { html, raw } from './html.js';
+import { LOGO } from './legacy.js';
 
 export const BASE_CSS = `
   @page { size: A4; margin: 14mm 12mm 18mm 12mm; }
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Arial, sans-serif; font-size: 10.5pt; color: #0f1f33; margin: 0; }
   .lh { display: flex; align-items: center; gap: 12px; border-bottom: 2.5px solid #0c2744; padding-bottom: 8px; }
-  .lh .mark { font-weight: 800; font-size: 26pt; color: #0c2744; letter-spacing: 1px; position: relative; padding-top: 6px; }
-  .lh .mark::before { content: ''; position: absolute; left: 2px; right: -4px; top: 0; height: 6px; border-top: 3px solid #f26b1d; border-radius: 50% 50% 0 0; }
+  .lh .logo { width: 54px; height: 54px; filter: brightness(0.3); }
   .lh .co { flex: 1; }
   .lh .co b { font-size: 14pt; display: block; }
   .lh .co span { color: #586a80; font-size: 9pt; }
@@ -47,7 +47,7 @@ export function page({ title, docNo, brnch, runAt, body, watermark = null, extra
       <body>
         ${watermark ? html`<div class="watermark"><span>${watermark}</span></div>` : ''}
         <header class="lh">
-          <div class="mark">DCL</div>
+          <img class="logo" src="${raw(LOGO)}" alt="Dewan" />
           <div class="co">
             <b>Dewan Cement Limited</b><span>${branch?.name ?? ''} · Sales &amp; Dispatch</span>
           </div>

@@ -89,7 +89,11 @@ export default async function fileRoutes(app) {
           'Stored files of a document (newest first), e.g. prints queued by …/contract-review',
         querystring: z.object({
           entity: z.enum(/** @type {[string, ...string[]]} */ (Object.keys(FILE_PERMISSION))),
-          key: z.string().regex(/^[12]\|[\w./-]{1,60}$/, 'key = {brnch}|{document no}'),
+          // one or more parts after the branch: {brnch}|{no}, DO {brnch}|{doType}|{doNo}, batch {brnch}|{customer}|BATCH-{ms}
+          key: z
+            .string()
+            .regex(/^[12](\|[\w./ -]{1,60}){1,3}$/, 'key = {brnch}|{document no}')
+            .max(120),
         }),
         response: {
           200: z.object({

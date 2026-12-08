@@ -60,6 +60,10 @@ test('P1-03: create a customer — code preview, pending approval, contacts norm
   await page.getByLabel('Customer name').fill('E2E CEMENT TRADERS');
   await pick(page, 'Channel', /DIRECT DEALER/);
   await page.getByLabel('Mobile').fill('0300 1234567');
+  await page.getByLabel('Phone').fill('021-1234567');
+  await page.getByLabel('CNIC').fill('42101-1234567-1');
+  await page.getByLabel('NTN').fill('1234567-8');
+  await page.getByLabel('STRN').fill('1234567890123');
   await page.screenshot({ path: `${SHOTS}/14-customer-new.png` });
   await page.getByRole('button', { name: 'Save & send for approval' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('E2E CEMENT TRADERS');

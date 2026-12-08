@@ -117,6 +117,11 @@ describe('DO (P2-06)', () => {
     const pr = await fin.post(`${base}/print`, {});
     expect(pr.statusCode, pr.body).toBe(202);
     expect(pr.json().entityKey).toBe(`1|OS|${DO_NO}`);
+    // the DO key has two parts after the branch (user report 8 Dec 2026: 'Some fields are not valid')
+    const files = await fin.get(
+      `/api/v1/files?entity=DELIVERY_ORDER&key=${encodeURIComponent(pr.json().entityKey)}`,
+    );
+    expect(files.statusCode, files.body).toBe(200);
     const send = await fin.post(`${base}/send`, { channels: ['SMS', 'WHATSAPP'] });
     expect(send.statusCode, send.body).toBe(200);
     expect(send.json().outboxIds).toHaveLength(2);
@@ -142,6 +147,10 @@ describe('DO (P2-06)', () => {
     expect(p).toMatchObject({ template: 'delivery-orders', entity: 'DELIVERY_ORDER' });
     expect(p.data.dos.map((d) => d.doNo)).toEqual([DO_NO]);
     expect(p.data.dos[0]).toHaveProperty('preparedBy', 'test');
+    const bf = await fin.get(
+      `/api/v1/files?entity=DELIVERY_ORDER&key=${encodeURIComponent(r.json().entityKey)}`,
+    );
+    expect(bf.statusCode, bf.body).toBe(200);
     // a DO of another customer is refused
     r = await fin.post('/api/v1/do/print-batch', {
       customerCode: '102-04',

@@ -40,7 +40,7 @@ const dcBalance = () =>
 describe('BRV (P2-04)', () => {
   it('BR-BRV-03/04: entered BRVs do not count; verification by another user credits both ledgers', async () => {
     const maker = await as({ 1: ['FINANCE'] });
-    const res = await maker.post('/api/v1/brv', body());
+    const res = await maker.post('/api/v1/brv', body({ instCode: 'C' })); // cheque
     expect(res.statusCode, res.body).toBe(201);
     const brv = res.json();
     expect(brv).toMatchObject({ status: 'ENTERED', amount: '500000.00', depositShort: 'HBL' });
@@ -48,9 +48,13 @@ describe('BRV (P2-04)', () => {
     expect(await dcBalance()).toBe('0.00');
 
     const base = `/api/v1/brv/1/${brv.receiptNo}`;
-    const edited = await maker.put(base, body({ brnch: undefined, amount: '600000' }), {
-      headers: ifm(brv.rowVer),
-    });
+    const edited = await maker.put(
+      base,
+      body({ brnch: undefined, amount: '600000', instCode: 'C' }),
+      {
+        headers: ifm(brv.rowVer),
+      },
+    );
     expect(edited.statusCode, edited.body).toBe(200);
 
     // queue shows it, oldest first
@@ -73,9 +77,7 @@ describe('BRV (P2-04)', () => {
       ['DO', '600000.00'],
       ['DC', '600000.00'],
     ]);
-    expect(rows[0].narration).toMatch(
-      new RegExp(`^BRV # ${brv.receiptNo} · ONLINE TRANSFER · HBL`),
-    );
+    expect(rows[0].narration).toMatch(new RegExp(`^BRV # ${brv.receiptNo} · CHEQUE · HBL`));
 
     // a verified BRV cannot be edited or cancelled (BR-BRV-06)
     expect(
@@ -143,6 +145,20 @@ describe('BRV (P2-04)', () => {
       { headers: ifm(v.rowVer) },
     );
     expect(cl.json()).toMatchObject({ status: 'CLEARED', clearDate: '2026-11-24' });
+    // BR-BRV-05: an online transfer is not a cheque: it cannot bounce
+    expect((await checker.get(`/api/v1/brv/1/${b.receiptNo}`)).json().bounceable).toBe(false);
+    const nb = await checker.post(
+      `/api/v1/brv/1/${b.receiptNo}/bounce`,
+      { reason: 'Insufficient funds per bank', returnDate: '2026-11-25' },
+      { headers: ifm(cl.json().rowVer) },
+    );
+    expect(nb.statusCode, nb.body).toBe(422);
+    expect(nb.json().ruleId).toBe('BR-BRV-05');
+    // the bounce work list leaves it out
+    const bl = (await checker.get(`/api/v1/brv?bounceable=true&q=${b.receiptNo}`)).json();
+    expect(bl.items).toEqual([]);
+    const all = (await checker.get(`/api/v1/brv?q=${b.receiptNo}`)).json();
+    expect(all.items).toHaveLength(1);
   });
 
   it('references and branch scope; legacy BRVs read with their old status', async () => {

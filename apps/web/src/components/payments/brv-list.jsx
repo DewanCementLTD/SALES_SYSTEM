@@ -29,9 +29,9 @@ import { useSession } from '@/lib/session';
 
 /**
  * @param {{ title: string, subtitle: string, crumb: string, icon: any, statuses?: string[],
- *   queue?: boolean, showNew?: boolean }} p
+ *   queue?: boolean, showNew?: boolean, bounceable?: boolean }} p
  */
-export function BrvList({ title, subtitle, crumb, icon, statuses, queue, showNew }) {
+export function BrvList({ title, subtitle, crumb, icon, statuses, queue, showNew, bounceable }) {
   const s = useSession();
   const qc = useQueryClient();
   const router = useRouter();
@@ -45,6 +45,7 @@ export function BrvList({ title, subtitle, crumb, icon, statuses, queue, showNew
   const params = {
     q: f.q || undefined,
     status: queue || f.status === 'all' ? undefined : f.status,
+    bounceable: bounceable ? 'true' : undefined,
     page: f.page,
     pageSize: 50,
   };

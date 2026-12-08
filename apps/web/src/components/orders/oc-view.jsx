@@ -100,6 +100,8 @@ function Stepper({ status }) {
   );
 }
 
+const PRICE_RE = /^\d{1,10}(\.\d{1,2})?$/;
+
 function Stat({ label, children, tone }) {
   return (
     <div className={cn('rounded-lg border p-3', tone)}>
@@ -132,8 +134,14 @@ export function OcView({ oc, can, mine, command, onChanged }) {
     enabled: can('customer.view_balance') && !['CANCELLED', 'CLOSED'].includes(oc.status),
   });
   const qtyOk = /^\d+(\.\d{1,2})?$/.test(qty);
-  const live = ocBreakdown(prices, qtyOk ? qty : '0');
-  const overridden = overriddenFields(oc.masterPrices, prices);
+  // a half-typed or mistyped price (e.g. 'D4000.00') must not crash the page: it counts as 0 in the
+  // preview and is marked on the field; the API refuses it on save (zOcPrices)
+  const badPrice = OC_PRICE_FIELDS.filter((k) => !PRICE_RE.test(String(prices[k] ?? '').trim()));
+  const safePrices = Object.fromEntries(
+    OC_PRICE_FIELDS.map((k) => [k, badPrice.includes(k) ? '0' : String(prices[k]).trim()]),
+  );
+  const live = ocBreakdown(safePrices, qtyOk ? qty : '0');
+  const overridden = overriddenFields(oc.masterPrices, safePrices);
   const dirty =
     qty !== (oc.qtyTon ?? '') ||
     remarks !== (oc.remarks ?? '') ||
@@ -284,11 +292,19 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                     <Input
                       id={`price-${k}`}
                       inputMode="decimal"
-                      className={cn('text-right tabular-nums', changed && 'border-warning')}
+                      className={cn(
+                        'text-right tabular-nums',
+                        changed && 'border-warning',
+                        badPrice.includes(k) && 'border-danger',
+                      )}
+                      aria-invalid={badPrice.includes(k) || undefined}
                       value={prices[k]}
                       disabled={!editable}
                       onChange={(e) => setPrices({ ...prices, [k]: e.target.value })}
                     />
+                    {badPrice.includes(k) && (
+                      <p className="text-[11px] text-danger">Enter a number, e.g. 4000.00</p>
+                    )}
                     {oc.masterPrices && (
                       <p className="text-[11px] text-muted-foreground">
                         Trade price: {fmtPKR(oc.masterPrices[k])}
@@ -644,7 +660,11 @@ export function OcView({ oc, can, mine, command, onChanged }) {
           {mine && (
             <div className="mt-4 grid gap-2">
               {editable && (
-                <Button variant="outline" disabled={!dirty || !!busy} onClick={save}>
+                <Button
+                  variant="outline"
+                  disabled={!dirty || !!busy || badPrice.length > 0}
+                  onClick={save}
+                >
                   {busy === 'save' ? (
                     <Loader2 className="size-4 animate-spin" />
                   ) : (

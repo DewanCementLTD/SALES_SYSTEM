@@ -27,6 +27,10 @@ const newCustomer = (extra = {}) => ({
   geoCode: GEO,
   salesTaxType: 'U',
   mobile: '0300-1234567',
+  cnic: '42101-1234567-1',
+  ntn: '7654321-0',
+  strn: '1234567890123',
+  phone: '021-1234567',
   ...extra,
 });
 
@@ -142,7 +146,7 @@ describe('customers (P1-03)', () => {
     );
     expect(res.statusCode, res.body).toBe(202);
     expect(res.json().pendingFields).toEqual(['ntn']);
-    expect(res.json().customer).toMatchObject({ address1: 'Shop 4, Main Road', ntn: null });
+    expect(res.json().customer).toMatchObject({ address1: 'Shop 4, Main Road', ntn: '7654321-0' });
     expect((await maker.get(url)).json().pendingApproval).toMatchObject({
       action: 'CUSTOMER_CHANGE',
     });

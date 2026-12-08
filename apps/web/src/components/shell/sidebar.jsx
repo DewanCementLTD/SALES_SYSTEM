@@ -42,7 +42,7 @@ export function SidebarNav({ onNavigate }) {
     });
 
   return (
-    <nav aria-label="Main" className="flex-1 overflow-y-auto px-2.5 pb-5">
+    <nav aria-label="Main" className="scrollbar-none flex-1 overflow-y-auto px-2.5 pb-5">
       <div className="mx-2.5 mb-2.5 mt-4 text-[9px] font-extrabold tracking-[0.2em] text-sidebar-muted">
         WORKSPACE
       </div>

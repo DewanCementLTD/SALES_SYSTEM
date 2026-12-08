@@ -18,6 +18,7 @@ import * as ledger from '../ledger/service.js';
 import { refExists } from '../masters/repo.js';
 import { notifyDealer } from '../notifications/dealer.js';
 import { nextNumber } from '../numbering/service.js';
+import { SettingsReader } from '../settings/service.js';
 import * as repo from './repo.js';
 
 const ENTITY = 'CASH_CHEQUE_RECEIPTS';
@@ -27,6 +28,29 @@ export async function getBrv(tx, brnch, receiptNo, opts) {
   const brv = await repo.get(tx, brnch, receiptNo, opts);
   if (!brv) throw Errors.notFound(`BRV ${receiptNo}`);
   return brv;
+}
+
+/**
+ * BR-BRV-05: only an instrument that goes through bank clearing (cheque, draft, pay order…:
+ * setting BRV_CLEARING_INSTRUMENTS) can bounce; a cash deposit cannot.
+ */
+export async function canBounce(tx, brnch, instCode) {
+  const codes = await clearingCodes(tx, brnch);
+  return !!instCode && codes.includes(String(instCode).trim());
+}
+
+async function clearingCodes(tx, brnch) {
+  return String((await new SettingsReader(tx).get(brnch, 'BRV_CLEARING_INSTRUMENTS')) ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** BR-BRV-05: { brnch: [instrument codes that can bounce] } for a list filter. */
+export async function clearingCodesByBranch(tx, branches) {
+  const out = {};
+  for (const b of branches) out[b] = await clearingCodes(tx, b);
+  return out;
 }
 
 /** Customer exists; instrument, banks and deposit account are known; returns the account short code. */
@@ -177,6 +201,11 @@ export async function bounceBrv(tx, actor, brnch, receiptNo, rowVer, { reason, r
   const brv = await getBrv(tx, brnch, receiptNo, { forUpdate: true });
   if (brv.rowVer !== rowVer) throw Errors.versionConflict();
   assertState(brv, 'BOUNCED');
+  if (!(await canBounce(tx, brnch, brv.instCode)))
+    throw Errors.rule(
+      'BR-BRV-05',
+      `BRV ${receiptNo} was paid by ${brv.instrument ?? brv.instCode ?? 'cash'}: only a cheque (or other instrument that needs bank clearing) can bounce`,
+    );
   const rd = new Date(`${returnDate}T00:00:00+05:00`);
   const n = await repo.setStatus(tx, {
     brnch,
