@@ -35,3 +35,4 @@ export * from './reports.js';
 export * from './share.js';
 export * from './dashboard.js';
 export * from './recon.js';
+export * from './dataquality.js';

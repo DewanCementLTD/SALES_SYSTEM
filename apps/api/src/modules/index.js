@@ -6,6 +6,7 @@ import cancellationRoutes from './cancellations/routes.js';
 import authRoutes from './auth/routes.js';
 import customerRoutes from './customers/routes.js';
 import dashboardRoutes from './dashboards/routes.js';
+import dataQualityRoutes from './dataquality/routes.js';
 import deviceRoutes from './devices/routes.js';
 import doRoutes from './do/routes.js';
 import fileRoutes from './files/routes.js';
@@ -68,4 +69,5 @@ export async function registerModules(app) {
   await app.register(reportRoutes, { prefix: '/api/v1' });
   await app.register(shareRoutes, { prefix: '/api/v1' });
   await app.register(dashboardRoutes, { prefix: '/api/v1' });
+  await app.register(dataQualityRoutes, { prefix: '/api/v1' });
 }

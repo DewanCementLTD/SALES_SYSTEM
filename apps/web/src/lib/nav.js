@@ -408,6 +408,13 @@ export const NAV = [
         built: true,
       },
       { label: 'Audit log', href: '/admin/audit', perm: ['audit.view'], phase: 'P0' },
+      {
+        label: 'Data quality',
+        href: '/admin/data-quality',
+        perm: ['audit.view'],
+        phase: 'P6',
+        built: true,
+      },
       { label: 'Outbox & jobs', href: '/admin/outbox', perm: ['admin.settings'], phase: 'P0' },
     ],
   },
@@ -423,6 +430,7 @@ export const PHASE_NAMES = {
   P3: 'Plant dispatch',
   P4: 'Notes, transfers, incentives',
   P5: 'Reports, sharing, dashboards',
+  P6: 'Migration, hardening, cut-over',
 };
 
 /** Groups and items the user may see. */
