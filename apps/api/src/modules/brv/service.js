@@ -19,6 +19,7 @@ import { refExists } from '../masters/repo.js';
 import { notifyDealer } from '../notifications/dealer.js';
 import { nextNumber } from '../numbering/service.js';
 import { SettingsReader } from '../settings/service.js';
+import * as taxwh from '../taxwh/service.js';
 import * as repo from './repo.js';
 
 const ENTITY = 'CASH_CHEQUE_RECEIPTS';
@@ -76,6 +77,19 @@ async function checkRefs(tx, brnch, b) {
   if (!dep || dep.ACTIVE === 'N')
     problems.push({ path: 'depositAccount', message: 'Unknown or inactive company account' });
   if (problems.length) throw Errors.validation('The BRV refers to unknown data', problems);
+  // BR-TWH-01: with a certificate in effect the customer pays in full (no tax kept back)
+  const certs = await taxwh.certsOn(tx, brnch, b.customerCode, b.brvDate);
+  for (const [field, kind, label] of [
+    ['tax', 'IT', 'income tax'],
+    ['salesTax', 'ST', 'sales tax'],
+  ]) {
+    if (certs[kind] && b[field] && dec(b[field]).gt(0))
+      throw Errors.rule(
+        'BR-TWH-01',
+        `Customer ${b.customerCode} has ${label} certificate ${certs[kind].certNo} in effect (${certs[kind].validFrom} to ${certs[kind].validTo}): no ${label} can be withheld`,
+        { path: field },
+      );
+  }
   return dep.ABBR ?? b.depositAccount;
 }
 
@@ -152,6 +166,8 @@ export async function verifyBrv(tx, actor, brnch, receiptNo, rowVer, { method, b
     { ...entry, ledgerType: 'DO' },
     { ...entry, ledgerType: 'DC' },
   ]);
+  // BR-TWH-02: the tax the customer kept back goes to the tax withheld register
+  await taxwh.fromBrv(tx, actor, brv);
   // BR-NTF-01: tell the dealer the payment is received
   await notifyDealer(tx, {
     brnch,
@@ -255,6 +271,8 @@ export async function bounceBrv(tx, actor, brnch, receiptNo, rowVer, { reason, r
       { ...base, ledgerType: 'DC' },
     ]);
   }
+  // BR-TWH-02: the tax entries of a bounced BRV are reversed (those without a challan)
+  await taxwh.reverseForBrv(tx, actor, brnch, receiptNo, `BRV ${receiptNo} bounced: ${reason}`);
   const ocs = await repo.linkedOcs(tx, brnch, receiptNo);
   const released = ocs.filter((o) => ['DRAFT', 'REVIEWED', 'APPROVED'].includes(o.status));
   if (released.length) {

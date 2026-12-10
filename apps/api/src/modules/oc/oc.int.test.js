@@ -211,6 +211,85 @@ describe('OC (P2-03)', () => {
     );
   });
 
+  it('BR-TWH-03: an OC short only by the tax withheld on its BRVs confirms without an override', async () => {
+    const mk = await as({ 2: ['MARKETING'] });
+    const fin = await as({ 2: ['FINANCE'] });
+    const fin2 = await as({ 2: ['FINANCE'] });
+    const { ocNo } = await draftOc(mk);
+    const base = `/api/v1/oc/2/${ocNo}`;
+    let oc = (await fin.get(base)).json();
+    expect(oc.value).toBe('1028000.00');
+    const doType = oc.doTypes[0].value;
+    oc = (await fin.post(`${base}/review`, {}, { headers: ifm(oc.rowVer) })).json();
+    oc = (await fin2.post(`${base}/approve`, {}, { headers: ifm(oc.rowVer) })).json();
+    expect(oc.status).toBe('APPROVED');
+    const bank = (
+      await t.db.read((tx) =>
+        tx.one(
+          "SELECT BANK_CODE FROM COMPANY_BANK WHERE BRNCH = 2 AND NVL(ACTIVE, 'Y') = 'Y' AND ROWNUM = 1",
+        ),
+      )
+    ).BANK_CODE;
+    const paid = async (amount, tax) => {
+      const b = (
+        await fin.post('/api/v1/brv', {
+          brnch: 2,
+          brvDate: '2026-11-23',
+          customerCode: CUST,
+          instCode: 'K',
+          depositAccount: bank,
+          amount,
+          tax,
+        })
+      ).json();
+      const v = await fin2.post(
+        `/api/v1/brv/2/${b.receiptNo}/verify`,
+        { method: 'BANK_PORTAL', bankRef: 'Portal 23-11' },
+        { headers: ifm(b.rowVer) },
+      );
+      expect(v.statusCode, v.body).toBe(200);
+      return b.receiptNo;
+    };
+    // paid 1,000,000 and kept back 20,000 income tax: short 28,000, of which 20,000 is tax
+    const b1 = await paid('1000000', '20000');
+    oc = (await fin.get(base)).json();
+    oc = (
+      await fin.put(
+        `${base}/brvs`,
+        { links: [{ receiptNo: b1, amount: '1000000' }] },
+        { headers: ifm(oc.rowVer) },
+      )
+    ).json();
+    expect((await fin.get(`${base}/balance`)).json()).toMatchObject({
+      shortfall: '28000.00',
+      taxAllowance: '20000.00',
+    });
+    let res = await fin.post(`${base}/confirm`, { doType }, { headers: ifm(oc.rowVer) });
+    expect(res.statusCode).toBe(422);
+    expect(res.json()).toMatchObject({
+      ruleId: 'BR-OC-06',
+      data: { shortfall: '8000.00', taxAllowance: '20000.00' },
+    });
+    // the other 8,000 arrives: what is left short is exactly the tax → confirms
+    const b2 = await paid('8000', null);
+    oc = (await fin.get(base)).json();
+    oc = (
+      await fin.put(
+        `${base}/brvs`,
+        {
+          links: [
+            { receiptNo: b1, amount: '1000000' },
+            { receiptNo: b2, amount: '8000' },
+          ],
+        },
+        { headers: ifm(oc.rowVer) },
+      )
+    ).json();
+    res = await fin.post(`${base}/confirm`, { doType }, { headers: ifm(oc.rowVer) });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().balanceAfter).toBe('-20000.00');
+  });
+
   it('reject returns to DRAFT; duplicate makes a new DRAFT; branch scope', async () => {
     const mk = await as({ 2: ['MARKETING'] });
     const fin = await as({ 2: ['FINANCE'] });

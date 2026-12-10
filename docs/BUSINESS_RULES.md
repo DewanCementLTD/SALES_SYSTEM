@@ -284,6 +284,18 @@ Table `CUSTOMER_LEDGER`, `LEDGER_TYPE` = `DO` or `DC`. Posting happens **in the 
 | BR-INC-02  | Monthly target incentive (`TARGET_MST/CUST/CUST_AREA`, slabs `TARGET_PERC_MST/DTL`): achievement % = invoiced qty ÷ target qty; slab amount for normal / addition / special targets → DRAFT credit notes type 010.                                      |
 | BR-INC-03  | A run can be previewed, then committed; committing twice for the same period/customer is blocked.                                                                                                                                                       |
 
+## 14a. Tax withheld by customers (BR-TWH)
+
+Process given by the user on 10 Dec 2026; choices confirmed the same day.
+
+| ID        | Rule                                                                                                                                                                                                                                                                                                                                                                 |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| BR-TWH-01 | A customer may hold **tax certificates** (income tax / sales tax) with a validity period (`CUSTOMER_TAX_CERT`). While a certificate of a kind is in effect on the BRV date, the customer pays in full: a BRV that keeps back that tax is refused. Certificates of one kind may not overlap; a wrong one is cancelled, never deleted.                                 |
+| BR-TWH-02 | Without a certificate the customer pays the **amount less the tax** it withholds. The BRV amount is what was paid (the ledgers credit only that); the BRV also carries the tax kept back (`TAX` = income tax, `SALES_TAX` = sales tax). Verifying the BRV writes one `TAX_WITHHELD` entry per kind (DOC_TYPE BRV); a bounce reverses those that have no challan yet. |
+| BR-TWH-03 | An OC may be **confirmed short by the tax withheld on its linked BRVs** (income + sales tax, pro rata to the part of each BRV linked to the OC) without a balance override. A shortfall above that still needs `OC_BALANCE_OVERRIDE` for the part above it.                                                                                                          |
+| BR-TWH-04 | The customer later sends the **tax challan**: each challan (number, date, amount) is recorded against its withheld entry (`TAX_CHALLAN`; total never above the entry) and writes a DRAFT withholding-tax credit note (setting `NOTE_TYPE_WHT`, 009) for the customer, which follows BR-NOTE-03 and clears the ledger once posted.                                    |
+| BR-TWH-05 | The tax withheld register shows per customer and kind: withheld, challans received, outstanding (R12 block 7).                                                                                                                                                                                                                                                       |
+
 ## 15. Numbering (BR-NUM)
 
 | ID        | Rule                                                                                                                                                                                                                                                      |

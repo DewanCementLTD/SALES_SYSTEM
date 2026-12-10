@@ -287,6 +287,15 @@ const DEFS = [
     perBranch: true,
   },
   {
+    key: 'NOTE_TYPE_WHT',
+    def: '009',
+    type: 'STRING',
+    rule: 'BR-TWH-04',
+    descr:
+      'Credit note type written when a customer tax challan is recorded (009 = WH.TAX 236-G in Karachi, WITHHOLDING 236H in Hattar)',
+    perBranch: true,
+  },
+  {
     key: 'BRV_CLEARING_INSTRUMENTS',
     def: 'A,C,D,O,Z',
     type: 'STRING',

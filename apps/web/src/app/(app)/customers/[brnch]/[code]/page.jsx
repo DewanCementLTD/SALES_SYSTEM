@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { BalancePanel } from '@/components/customers/balance-panel';
 import { CreditTab } from '@/components/customers/credit';
 import { LinesTab } from '@/components/customers/lines-tab';
+import { TaxCertsTab } from '@/components/customers/tax-certs';
 import { CustomerStatusBadge } from '@/components/customers/status';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { FieldInput, initialValue } from '@/components/masters/master-form-dialog';
@@ -418,6 +419,7 @@ export default function CustomerDetailPage() {
                     {t.label}
                   </TabsTrigger>
                 ))}
+                <TabsTrigger value="tax-certs">Tax certificates</TabsTrigger>
                 <TabsTrigger value="credit">Credit limits</TabsTrigger>
                 <TabsTrigger value="areas">Areas</TabsTrigger>
                 <TabsTrigger value="security">Security</TabsTrigger>
@@ -438,6 +440,9 @@ export default function CustomerDetailPage() {
                   )}
                 </TabsContent>
               ))}
+              <TabsContent value="tax-certs">
+                {tab === 'tax-certs' && <TaxCertsTab c={c} canEdit={s.can('customer.update')} />}
+              </TabsContent>
               <TabsContent value="credit">{tab === 'credit' && <CreditTab c={c} />}</TabsContent>
               {['areas', 'security', 'bank-accounts'].map((k) => (
                 <TabsContent key={k} value={k}>

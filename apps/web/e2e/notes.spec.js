@@ -113,7 +113,7 @@ test('P4-03: incentive scheme → preview (no invoices in the sandbox period)', 
   await page.screenshot({ path: `${SHOTS}/44-incentive-preview.png` });
 });
 
-test('P4-05: record tax withheld, add a certificate, see the outstanding per customer', async ({
+test('P4-05: record tax withheld, add a challan, see the outstanding per customer', async ({
   page,
 }) => {
   await login(page);
@@ -132,10 +132,11 @@ test('P4-05: record tax withheld, add a certificate, see the outstanding per cus
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('cell', { name: 'BRV 227002357' }).first()).toBeVisible();
   await page
-    .getByRole('button', { name: /^Certificate for entry/ })
+    .getByRole('button', { name: /^Challan for entry/ })
     .first()
     .click();
-  await page.getByLabel('Certificate amount (PKR)').fill('10000');
+  await page.getByLabel('Challan no.').fill('CPR-2026-881');
+  await page.getByLabel('Tax on the challan (PKR)').fill('10000');
   await page.getByRole('dialog').getByRole('button', { name: 'Record' }).click();
   await page.getByRole('tab', { name: 'Per customer' }).click();
   await expect(page.getByRole('row', { name: /102-04/ }).first()).toContainText('2,500.00');

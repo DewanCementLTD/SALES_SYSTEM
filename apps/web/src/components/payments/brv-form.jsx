@@ -94,7 +94,7 @@ const toForm = (brv, today) =>
 const toBody = (v) =>
   Object.fromEntries(FIELDS.map((k) => [k, v[k] === '' || v[k] === undefined ? null : v[k]]));
 
-function Field({ label, htmlFor, error, required, className, children }) {
+function Field({ label, htmlFor, error, required, className, hint, children }) {
   return (
     <div className={cn('space-y-1.5', className)}>
       <Label htmlFor={htmlFor}>
@@ -102,6 +102,7 @@ function Field({ label, htmlFor, error, required, className, children }) {
         {required && <span className="text-danger"> *</span>}
       </Label>
       {children}
+      {hint && !error && <p className="text-[11px] text-muted-foreground">{hint}</p>}
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
@@ -271,6 +272,23 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
   });
   const { control, register, setValue, formState } = form;
   const brvDate = useWatch({ control, name: 'brvDate' });
+  const customerCode = useWatch({ control, name: 'customerCode' });
+  // BR-TWH-01: with a certificate in effect the customer pays in full (no tax kept back)
+  const certs = useQuery({
+    queryKey: qk.taxCerts(brnch, customerCode),
+    queryFn: () => api(`/customers/${brnch}/${encodeURIComponent(customerCode)}/tax-certs`),
+    enabled: !!customerCode && can('customer.view'),
+  });
+  const inEffect = (kind) =>
+    (certs.data?.items ?? []).find(
+      (c) =>
+        c.status === 'ACTIVE' &&
+        c.taxKind === kind &&
+        c.validFrom <= (brvDate || today) &&
+        c.validTo >= (brvDate || today),
+    );
+  const certIT = inEffect('IT');
+  const certST = inEffect('ST');
   const nextNo = useNextNumberLabel('BRV', brvDate, !brv);
   const err = (k) => formState.errors[k]?.message;
   const [customer, setCustomer] = useState(
@@ -410,16 +428,41 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
                 {...register('amount')}
               />
             </Field>
-            <Field label="Sales tax" htmlFor="salesTax" error={err('salesTax')}>
+            <Field
+              label="Sales tax withheld"
+              htmlFor="salesTax"
+              error={err('salesTax')}
+              hint={
+                certST
+                  ? `Sales tax certificate ${certST.certNo} in effect: customer pays in full`
+                  : 'Sales tax the customer kept back from this payment'
+              }
+            >
               <Input
                 id="salesTax"
                 inputMode="decimal"
                 className="text-right"
+                disabled={!!certST}
                 {...register('salesTax')}
               />
             </Field>
-            <Field label="Tax" htmlFor="tax" error={err('tax')}>
-              <Input id="tax" inputMode="decimal" className="text-right" {...register('tax')} />
+            <Field
+              label="Income tax withheld"
+              htmlFor="tax"
+              error={err('tax')}
+              hint={
+                certIT
+                  ? `Income tax certificate ${certIT.certNo} in effect: customer pays in full`
+                  : 'Income tax the customer kept back from this payment'
+              }
+            >
+              <Input
+                id="tax"
+                inputMode="decimal"
+                className="text-right"
+                disabled={!!certIT}
+                {...register('tax')}
+              />
             </Field>
             <Field label="Freight" htmlFor="freight" error={err('freight')}>
               <Input

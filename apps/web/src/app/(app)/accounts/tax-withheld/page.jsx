@@ -1,8 +1,9 @@
 'use client';
 
-// Accounts › Tax withheld (TASKS P4-05, R12 block 7): income / sales tax customers deducted when
-// paying, the certificates received against each entry, and the outstanding per customer. A wrong
-// entry is cancelled by a reversing entry (while no certificate is recorded on it).
+// Accounts › Tax withheld (TASKS P4-05, R12 block 7, BR-TWH-02/04): income / sales tax customers
+// deducted when paying (written from the BRV at verification, or entered here), the tax challans
+// received against each entry (each writes a DRAFT withholding-tax credit note), and the
+// outstanding per customer. A wrong entry is cancelled by a reversing entry (no challan on it).
 import { TAX_KINDS, businessDate, zTaxWithheldCreate } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, Loader2, Plus, ReceiptText, RotateCcw } from 'lucide-react';
@@ -165,6 +166,8 @@ function NewEntryDialog({ open, onOpenChange, onDone }) {
 
 function CertificateDialog({ entry, onOpenChange, onDone }) {
   const [amount, setAmount] = useState('');
+  const [challanNo, setChallanNo] = useState('');
+  const [challanDate, setChallanDate] = useState(businessDate(new Date()));
   const [remarks, setRemarks] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -173,11 +176,16 @@ function CertificateDialog({ entry, onOpenChange, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api(`/tax-withheld/${entry.twId}/certificate`, {
+      const res = await api(`/tax-withheld/${entry.twId}/certificate`, {
         method: 'POST',
-        body: { amount, remarks: remarks || null },
+        body: { amount, challanNo, challanDate, remarks: remarks || null },
       });
-      toast.success('Certificate recorded');
+      toast.success(
+        `Challan recorded — credit note ${res.noteSrlNo} drafted: submit it in Accounts › Credit / debit notes`,
+      );
+      setAmount('');
+      setChallanNo('');
+      setRemarks('');
       onDone();
       onOpenChange(false);
     } catch (err) {
@@ -191,7 +199,7 @@ function CertificateDialog({ entry, onOpenChange, onDone }) {
       <DialogContent className="sm:max-w-md">
         <form onSubmit={save}>
           <DialogHeader>
-            <DialogTitle>Certificate received</DialogTitle>
+            <DialogTitle>Tax challan received</DialogTitle>
             <DialogDescription>
               {entry
                 ? `${entry.customerCode} · ${TAX_KINDS[entry.taxKind]} · outstanding ${fmtPKR(entry.outstanding)}`
@@ -200,8 +208,28 @@ function CertificateDialog({ entry, onOpenChange, onDone }) {
           </DialogHeader>
           <div className="my-4 space-y-3">
             <ProblemAlert error={error} />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="tc-no">Challan no.</Label>
+                <Input
+                  id="tc-no"
+                  maxLength={60}
+                  value={challanNo}
+                  onChange={(e) => setChallanNo(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tc-date">Challan date</Label>
+                <Input
+                  id="tc-date"
+                  type="date"
+                  value={challanDate}
+                  onChange={(e) => setChallanDate(e.target.value)}
+                />
+              </div>
+            </div>
             <div className="space-y-1.5">
-              <Label htmlFor="tc-amount">Certificate amount (PKR)</Label>
+              <Label htmlFor="tc-amount">Tax on the challan (PKR)</Label>
               <Input
                 id="tc-amount"
                 inputMode="decimal"
@@ -211,7 +239,7 @@ function CertificateDialog({ entry, onOpenChange, onDone }) {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="tc-remarks">Certificate # / remarks</Label>
+              <Label htmlFor="tc-remarks">Remarks</Label>
               <Input
                 id="tc-remarks"
                 maxLength={400}
@@ -221,7 +249,10 @@ function CertificateDialog({ entry, onOpenChange, onDone }) {
             </div>
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={busy || !amount}>
+            <p className="mr-auto text-xs text-muted-foreground">
+              A withholding-tax credit note is drafted for the customer.
+            </p>
+            <Button type="submit" disabled={busy || !amount || !challanNo || !challanDate}>
               {busy && <Loader2 className="size-4 animate-spin" />} Record
             </Button>
           </DialogFooter>
@@ -280,7 +311,7 @@ export default function TaxWithheldPage() {
     },
     {
       id: 'cr',
-      header: 'Certificates',
+      header: 'Challans',
       meta: { className: 'text-right' },
       cell: ({ row }) => <span className="tabular-nums">{fmtPKR(row.original.certReceived)}</span>,
     },
@@ -305,7 +336,7 @@ export default function TaxWithheldPage() {
                 size="sm"
                 variant="ghost"
                 onClick={() => setCert(e)}
-                aria-label={`Certificate for entry ${e.twId}`}
+                aria-label={`Challan for entry ${e.twId}`}
               >
                 <FileCheck2 className="size-4" />
               </Button>
@@ -340,7 +371,7 @@ export default function TaxWithheldPage() {
       <PageHeader
         icon={ReceiptText}
         title="Tax withheld"
-        subtitle="Income and sales tax customers deducted when paying, and the certificates received."
+        subtitle="Income and sales tax customers kept back when paying (from the BRV), the tax challans received, and what is still outstanding."
         crumbs={[{ label: 'Accounts' }, { label: 'Tax withheld' }]}
         actions={
           canEdit && (

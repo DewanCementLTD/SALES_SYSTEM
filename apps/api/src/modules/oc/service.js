@@ -17,6 +17,7 @@ import {
   overriddenFields,
   roundMoney,
   shortfall as shortfallOf,
+  taxAllowance,
   tonsToBags,
 } from '@dcl/shared';
 import { Errors } from '../../lib/errors.js';
@@ -344,14 +345,45 @@ export async function setBrvLinks(tx, actor, brnch, ocNo, rowVer, links) {
   return getOc(tx, brnch, ocNo);
 }
 
-/** Balance panel for an OC (BR-BAL-05) with its value and shortfall (BR-BAL-03). */
+/**
+ * BR-TWH-03: tax the customer withheld on the BRVs funding the OC (income + sales tax written on
+ * the BRV, pro rata to the part linked). The OC may be confirmed short by this much: the customer
+ * paid the amount less the tax, and the tax challan clears it later (BR-TWH-04).
+ */
+async function ocTaxAllowance(tx, brnch, ocNo) {
+  const rows = await tx.many(
+    `SELECT l.AMOUNT AS LINKED, r.AMOUNT, r.TAX, r.SALES_TAX
+       FROM ORDER_CONFIRM_BRV l
+       JOIN CASH_CHEQUE_RECEIPTS r ON r.BRNCH = l.BRNCH AND r.RECEIPT_NO = l.RECEIPT_NO
+        AND r.CASH_CHEQ_CD = 'Q'
+      WHERE l.BRNCH = :b AND l.ORDER_NO = :n AND NVL(l.AMOUNT, 0) > 0
+        AND NVL(r.DOC_STATUS, CASE r.RETURN_CD WHEN 'R' THEN 'BOUNCED' ELSE 'VERIFIED' END)
+            IN ('VERIFIED', 'CLEARED')`,
+    { b: brnch, n: ocNo },
+  );
+  return taxAllowance(
+    rows.map((r) => ({ amount: r.AMOUNT, tax: r.TAX, salesTax: r.SALES_TAX, linked: r.LINKED })),
+  );
+}
+
+/** Shortfall left after the BR-TWH-03 tax allowance (0 when the allowance covers it). */
+const uncovered = (short, allowance) => {
+  const left = dec(short).minus(dec(allowance ?? 0));
+  return left.gt(0) ? left.toFixed(2) : '0.00';
+};
+
+/**
+ * Balance panel for an OC (BR-BAL-05) with its value and shortfall (BR-BAL-03), plus the tax
+ * allowance (BR-TWH-03).
+ */
 export async function ocBalance(tx, oc, now) {
-  return balance.available(tx, {
+  const bal = await balance.available(tx, {
     brnch: oc.brnch,
     customerCode: oc.customerCode,
     now,
     value: oc.value,
   });
+  return { ...bal, taxAllowance: await ocTaxAllowance(tx, oc.brnch, oc.ocNo) };
 }
 
 /** Approved balance override that still covers the shortfall (BR-BAL-04). */
@@ -388,14 +420,24 @@ export async function confirmOc(tx, actor, brnch, ocNo, rowVer, { doType }) {
 
   const bal = await ocBalance(tx, oc, actor.now);
   const short = shortfallOf(oc.value, bal.available);
+  // BR-TWH-03: short only by the tax withheld on the OC's BRVs → no override needed
+  const needed = uncovered(short, bal.taxAllowance);
   let override = null;
-  if (dec(short).gt(0)) {
-    override = await coveringOverride(tx, oc, short);
+  if (dec(needed).gt(0)) {
+    override = await coveringOverride(tx, oc, needed);
     if (!override) {
+      const tax = dec(bal.taxAllowance).gt(0)
+        ? ` (${formatAmount(bal.taxAllowance)} of it is tax withheld on the BRVs, allowed)`
+        : '';
       throw Errors.rule(
         'BR-OC-06',
-        `Available balance ${formatAmount(bal.available, { brackets: true })} is less than the OC value ${formatAmount(oc.value)}: short by ${formatAmount(short)}`,
-        { shortfall: short, available: bal.available, value: oc.value },
+        `Available balance ${formatAmount(bal.available, { brackets: true })} is less than the OC value ${formatAmount(oc.value)}: short by ${formatAmount(short)}${tax}`,
+        {
+          shortfall: needed,
+          available: bal.available,
+          value: oc.value,
+          taxAllowance: bal.taxAllowance,
+        },
       );
     }
   }
@@ -491,6 +533,7 @@ export async function confirmOc(tx, actor, brnch, ocNo, rowVer, { doType }) {
       available: bal.available,
       value: oc.value,
       shortfall: short,
+      taxAllowance: bal.taxAllowance,
       overrideReqId: override?.reqId ?? null,
     },
   });
@@ -529,9 +572,11 @@ export async function requestOverride(tx, actor, brnch, ocNo, { kind, reason }) 
     return { requestId: res.required ? res.requestId : null, oc: await getOc(tx, brnch, ocNo) };
   }
   const bal = await ocBalance(tx, oc, actor.now);
-  const short = shortfallOf(oc.value, bal.available);
+  const short = uncovered(shortfallOf(oc.value, bal.available), bal.taxAllowance);
   if (!dec(short).gt(0))
-    throw Errors.invalidState('The balance covers this OC: no override needed');
+    throw Errors.invalidState(
+      'The balance (with the tax withheld on the BRVs, BR-TWH-03) covers this OC: no override needed',
+    );
   const res = await requestApproval(tx, ctx, {
     brnch,
     docType: 'OC_BALANCE_OVERRIDE',

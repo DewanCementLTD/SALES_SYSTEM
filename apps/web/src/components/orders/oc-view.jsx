@@ -183,7 +183,12 @@ export function OcView({ oc, can, mine, command, onChanged }) {
       }
       return command('', parsed.data, 'PUT');
     }).catch(() => {});
-  const short = bal.data?.shortfall && Number(bal.data.shortfall) > 0 ? bal.data.shortfall : null;
+  // BR-TWH-03: short only by the tax withheld on the linked BRVs → confirms without an override
+  const rawShort = decOr(bal.data?.shortfall);
+  const taxAllowance = decOr(bal.data?.taxAllowance);
+  const left = rawShort.minus(taxAllowance);
+  const short = left.gt(0) ? left.toFixed(2) : null;
+  const taxShort = !short && rawShort.gt(0) ? rawShort.toFixed(2) : null;
   const linkTotal = links.reduce((s, l) => s.plus(decOr(l.amount)), dec(0));
   const freeOf = (no) => oc.linkableBrvs.find((b) => b.receiptNo === no)?.free;
 
@@ -492,12 +497,24 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                 </div>
               </Stat>
               <Stat
-                label={short ? 'Shortfall' : 'OC value'}
-                tone={short ? 'border-danger/40 bg-danger/5 text-danger' : undefined}
+                label={short ? 'Shortfall' : taxShort ? 'Short by tax withheld' : 'OC value'}
+                tone={
+                  short
+                    ? 'border-danger/40 bg-danger/5 text-danger'
+                    : taxShort
+                      ? 'border-warning/40 bg-warning/5 text-warning'
+                      : undefined
+                }
               >
-                {fmtPKR(short ?? oc.value)}
+                {fmtPKR(short ?? taxShort ?? oc.value)}
               </Stat>
             </div>
+            {taxAllowance.gt(0) && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Tax withheld on the linked BRVs: {fmtPKR(taxAllowance.toFixed(2))}. The OC may be
+                confirmed short by this much; the customer&apos;s tax challan clears it later.
+              </p>
+            )}
             <p className="mt-2 text-xs text-muted-foreground">
               Available = − DC ledger − open commitments ({fmtPKR(bal.data.openCommitments)}) +
               unused credit ({fmtPKR(bal.data.unusedCredit)}). Only verified BRVs count.

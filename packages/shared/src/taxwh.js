@@ -1,7 +1,7 @@
 // Tax withheld by customers (TASKS P4-05, SCHEMA TAX_WITHHELD): income tax (IT) or sales tax (ST)
 // a customer deducted when paying, and the tax certificates received against it (R12 block 7).
 import { z } from 'zod';
-import { dec } from './money.js';
+import { dec, moneyStr } from './money.js';
 import { zIsoDate } from './validators.js';
 
 const zPos = z
@@ -27,7 +27,57 @@ export const zTaxWithheldCreate = z.object({
   remarks: z.string().trim().max(400).nullable().optional(),
 });
 
+/** BR-TWH-04: a tax challan line received against a withheld entry (dated). */
 export const zTaxCertificate = z.object({
   amount: zPos,
+  challanNo: z.string().trim().min(1, 'Enter the challan number').max(60),
+  challanDate: zIsoDate,
   remarks: z.string().trim().max(400).nullable().optional(),
 });
+
+/** BR-TWH-01: a customer tax certificate; while in effect the customer pays in full. */
+export const zCustomerTaxCert = z
+  .object({
+    taxKind: z.enum(['IT', 'ST']),
+    certNo: z.string().trim().min(1, 'Enter the certificate number').max(60),
+    validFrom: zIsoDate,
+    validTo: zIsoDate,
+    remarks: z.string().trim().max(400).nullable().optional(),
+  })
+  .refine((c) => c.validTo >= c.validFrom, {
+    path: ['validTo'],
+    message: 'Valid to must be on or after valid from',
+  });
+
+/**
+ * BR-TWH-01: the certificate of a kind in effect on a date (ACTIVE, from ≤ date ≤ to), or null.
+ * @param {Array<{ taxKind: string, validFrom: string, validTo: string, status: string }>} certs
+ */
+export function certInEffect(certs, kind, date) {
+  return (
+    (certs ?? []).find(
+      (c) =>
+        c.status === 'ACTIVE' && c.taxKind === kind && c.validFrom <= date && c.validTo >= date,
+    ) ?? null
+  );
+}
+
+/**
+ * BR-TWH-03: tax a customer withheld on the BRVs funding an OC — the OC may be confirmed short
+ * by this much. Each BRV's tax (income + sales) counts in proportion to the part of the BRV
+ * linked to the OC. Negative or missing figures count as 0.
+ * @param {Array<{ amount: any, tax?: any, salesTax?: any, linked: any }>} links
+ * @returns {string} allowance, 2 decimals
+ */
+export function taxAllowance(links) {
+  let total = dec(0);
+  for (const l of links ?? []) {
+    const amount = dec(l.amount ?? 0);
+    const withheld = dec(l.tax ?? 0).plus(dec(l.salesTax ?? 0));
+    if (amount.lte(0) || withheld.lte(0)) continue;
+    const linked = dec(l.linked ?? 0);
+    const share = linked.gte(amount) ? withheld : withheld.times(linked).div(amount);
+    total = total.plus(share);
+  }
+  return moneyStr(total);
+}
