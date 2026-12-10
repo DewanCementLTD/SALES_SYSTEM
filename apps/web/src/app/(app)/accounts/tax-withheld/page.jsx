@@ -3,11 +3,11 @@
 // Accounts › Tax withheld (TASKS P4-05, R12 block 7, BR-TWH-02/04/05): income / sales tax customers
 // kept back on their BRVs (written at verification — a register, not the ledger), and for each BRV
 // whether its tax challan has come: received / part received / pending, with counts per tax. The
-// challan itself is recorded on the income tax / sales tax form, which credits the ledger. A wrong
+// income tax / sales tax form (by BRV number) marks an entry received and credits the ledger. A wrong
 // entry is cancelled by a reversing entry (no challan on it).
 import { TAX_KINDS, businessDate, zTaxWithheldCreate } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileCheck2, Loader2, Plus, ReceiptText, RotateCcw } from 'lucide-react';
+import { FileCheck2, Loader2, Plus, ReceiptText, RotateCcw, Search } from 'lucide-react';
 import Link from 'next/link';
 import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
 import { useState } from 'react';
@@ -180,6 +180,7 @@ export default function TaxWithheldPage() {
     view: parseAsString.withDefault('entries'),
     status: parseAsString.withDefault('all'),
     kind: parseAsString.withDefault('all'),
+    brv: parseAsString.withDefault(''),
     page: parseAsInteger.withDefault(1),
   });
   const [newOpen, setNewOpen] = useState(false);
@@ -189,7 +190,9 @@ export default function TaxWithheldPage() {
     pageSize: 50,
     status: f.status === 'all' ? undefined : f.status,
     kind: f.kind === 'all' ? undefined : f.kind,
+    brv: /^d{1,12}$/.test(f.brv) ? f.brv : undefined,
   };
+  const [brvInput, setBrvInput] = useState(f.brv);
   const chSummary = useQuery({
     queryKey: ['tax-withheld', 'challan-summary'],
     queryFn: () => api('/tax-withheld/challan-summary'),
@@ -232,7 +235,7 @@ export default function TaxWithheldPage() {
     },
     {
       id: 'cr',
-      header: 'Challans',
+      header: 'Received',
       meta: { className: 'text-right' },
       cell: ({ row }) => <span className="tabular-nums">{fmtPKR(row.original.certReceived)}</span>,
     },
@@ -245,9 +248,29 @@ export default function TaxWithheldPage() {
     {
       id: 'st',
       header: 'Challan',
-      cell: ({ row }) => {
-        const [tone, text] = STATUS[row.original.challanStatus] ?? ['neutral', ''];
-        return <StatusBadge tone={tone}>{text}</StatusBadge>;
+      cell: ({ row: { original: e } }) => {
+        const [tone, text] = STATUS[e.challanStatus] ?? ['neutral', ''];
+        return (
+          <div>
+            <StatusBadge tone={tone}>{text}</StatusBadge>
+            {e.receivedOn && (
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                {fmtDate(e.receivedOn)}
+                {e.noteSrlNo && (
+                  <>
+                    {' · '}
+                    <Link
+                      className="text-primary hover:underline"
+                      href={`/accounts/notes/${e.brnch}/C/${e.noteSrlNo}`}
+                    >
+                      CN {e.noteSrlNo}
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        );
       },
     },
     {
@@ -262,8 +285,8 @@ export default function TaxWithheldPage() {
             {Number(e.outstanding) > 0 && (
               <Button size="sm" variant="ghost" asChild>
                 <Link
-                  href={`/accounts/tax-challans/new?kind=${e.taxKind}&customer=${encodeURIComponent(e.customerCode)}`}
-                  aria-label={`Record the challan for ${e.docType ?? ''} ${e.docNo ?? e.twId}`}
+                  href={`/accounts/tax-form?kind=${e.taxKind}${e.docType === 'BRV' ? `&brv=${e.docNo}` : ''}`}
+                  aria-label={`${TAX_KINDS[e.taxKind]} form for ${e.docType ?? ''} ${e.docNo ?? e.twId}`}
                 >
                   <FileCheck2 className="size-4" />
                 </Link>
@@ -299,7 +322,7 @@ export default function TaxWithheldPage() {
       <PageHeader
         icon={ReceiptText}
         title="Tax withheld"
-        subtitle="Income and sales tax customers kept back on their BRVs, and for each BRV whether its tax challan has come. The ledger is credited only when the challan is recorded."
+        subtitle="Income and sales tax customers kept back on their BRVs, and for each BRV whether its tax challan has come. Filling the income tax / sales tax form marks it received and credits the ledger."
         crumbs={[{ label: 'Accounts' }, { label: 'Tax withheld' }]}
         actions={
           canEdit && (
@@ -325,7 +348,7 @@ export default function TaxWithheldPage() {
               </span>
             </div>
             <div className="mt-1 text-xs text-muted-foreground tabular-nums">
-              Withheld {fmtPKR(x.withheld)} · challans {fmtPKR(x.challans)} · outstanding{' '}
+              Withheld {fmtPKR(x.withheld)} · received {fmtPKR(x.challans)} · outstanding{' '}
               {fmtPKR(x.outstanding)}
             </div>
           </div>
@@ -341,6 +364,25 @@ export default function TaxWithheldPage() {
         {f.view === 'entries' ? (
           <>
             <div className="mb-3 flex flex-wrap gap-3">
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setF({ brv: brvInput.trim(), page: 1 });
+                }}
+              >
+                <Input
+                  aria-label="BRV no."
+                  placeholder="BRV no."
+                  inputMode="numeric"
+                  className="w-40 font-mono"
+                  value={brvInput}
+                  onChange={(e) => setBrvInput(e.target.value)}
+                />
+                <Button type="submit" variant="outline" size="icon" aria-label="Find BRV">
+                  <Search className="size-4" />
+                </Button>
+              </form>
               <Select value={f.status} onValueChange={(v) => setF({ status: v, page: 1 })}>
                 <SelectTrigger className="w-48" aria-label="Challan status">
                   <SelectValue />

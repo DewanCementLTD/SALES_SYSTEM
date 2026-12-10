@@ -1,6 +1,6 @@
 // /api/v1/tax-withheld (TASKS P4-05): tax withheld by customers on their BRVs (register, not the
-// ledger) and where each BRV's challan stands (BR-TWH-05). /tax-challans: the income tax / sales
-// tax forms — a challan against BRV entries posts a withholding-tax credit note (BR-TWH-04).
+// ledger) and where each BRV's challan stands (BR-TWH-05). POST /tax-withheld/received: the income
+// tax / sales tax form — the tax on a BRV has come; posts a withholding-tax credit note (BR-TWH-04).
 // /tax-certs: DCL's own certificates, covering all customers (BR-TWH-01). note.view / note.create
 // until a tax-withheld permission is agreed (see service.js).
 import {
@@ -10,8 +10,8 @@ import {
   zIsoDate,
   zPageQuery,
   zReason,
-  zTaxChallan,
   zTaxExemptCert,
+  zTaxReceived,
   zTaxWithheldCreate,
 } from '@dcl/shared';
 import { z } from 'zod';
@@ -38,34 +38,10 @@ const zEntry = z.object({
   createdOn: z.date(),
   reversedBy: z.number().nullable(),
   challanStatus: z.enum(['PENDING', 'PARTIAL', 'RECEIVED', 'REVERSED']),
+  receivedOn: zN,
+  noteSrlNo: zN,
 });
 const zKind = z.enum(['IT', 'ST']);
-const zChallanRow = z.object({
-  brnch: z.number(),
-  taxKind: zKind,
-  challanNo: z.string(),
-  challanDate: z.string(),
-  customerCode: z.string(),
-  customerName: zN,
-  brvs: z.number(),
-  amount: z.string(),
-  noteSrlNo: zN,
-  remarks: zN,
-  createdBy: z.string(),
-  createdOn: z.date(),
-});
-const zChallanOne = zChallanRow.extend({
-  lines: z.array(
-    z.object({
-      twId: z.number(),
-      docType: zN,
-      docNo: zN,
-      date: z.string(),
-      withheld: z.string(),
-      amount: z.string(),
-    }),
-  ),
-});
 const zId = z.object({ twId: z.coerce.number().int().positive() });
 const zChallan = z.object({
   chId: z.number(),
@@ -112,6 +88,10 @@ export default async function taxWithheldRoutes(app) {
         querystring: zPageQuery.extend({
           brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
           customer: z.string().max(11).optional(),
+          brv: z
+            .string()
+            .regex(/^\d{1,12}$/)
+            .optional(),
           kind: z.enum(['IT', 'ST']).optional(),
           status: z.enum(['PENDING', 'PARTIAL', 'RECEIVED', 'OPEN']).optional(),
           from: zIsoDate.optional(),
@@ -274,83 +254,25 @@ export default async function taxWithheldRoutes(app) {
     (tx, a, id, b) => svc.reverse(tx, a, id, b.reason),
   );
 
-  // ------------------------------------- tax challans: income tax / sales tax forms (BR-TWH-04)
-  app.get(
-    '/tax-challans',
-    {
-      config: { permission: P.note.view },
-      schema: {
-        tags,
-        summary: 'Tax challans recorded in my branches, newest first',
-        querystring: zPageQuery.extend({
-          brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
-          kind: zKind.optional(),
-          customer: z.string().max(11).optional(),
-        }),
-        response: {
-          200: z.object({
-            items: z.array(zChallanRow),
-            page: z.number(),
-            pageSize: z.number(),
-            total: z.number(),
-          }),
-        },
-      },
-    },
-    async (request) => {
-      const { brnch, ...rest } = request.query;
-      const branches = resolveListBranches(
-        {
-          brnch: request.session.brnch,
-          allowedBranches: await request.authz.branchesWith(P.note.view),
-        },
-        brnch,
-      );
-      return app.db.read(
-        (tx) => svc.listChallans(tx, { branches, ...rest }),
-        request.txOpts('taxch.list'),
-      );
-    },
-  );
-
-  app.get(
-    '/tax-challans/:brnch/:kind/:challanNo',
-    {
-      config: { permission: P.note.view },
-      schema: {
-        tags,
-        summary: 'One challan with the BRV entries it covers',
-        params: z.object({ brnch: zBrnch, kind: zKind, challanNo: z.string().min(1).max(60) }),
-        response: { 200: zChallanOne },
-      },
-    },
-    async (request) => {
-      const { brnch, kind, challanNo } = request.params;
-      return app.db.read(
-        (tx) => svc.getChallan(tx, brnch, kind, challanNo),
-        request.txOpts('taxch.get'),
-      );
-    },
-  );
-
+  // ---------------------------- income tax / sales tax form: tax on a BRV received (BR-TWH-04)
   app.post(
-    '/tax-challans',
+    '/tax-withheld/received',
     {
       config: { permission: P.note.create },
       schema: {
         tags,
         summary:
-          'Income tax / sales tax form: record a challan against BRV entries of a customer (my branch); posts one withholding-tax credit note (NOTE_TYPE_WHT) to the ledgers at once',
-        body: zTaxChallan,
-        response: { 201: zChallanOne.extend({ noteStatus: z.string() }) },
+          'Income tax / sales tax form: the tax kept back on a BRV (my branch) has come — posts a withholding-tax credit note (NOTE_TYPE_WHT) to the ledgers at once → the entry, now received',
+        body: zTaxReceived,
+        response: { 201: zEntry.extend({ noteStatus: z.string() }) },
       },
     },
     async (request, reply) => {
-      const ch = await app.db.withTx(
-        (tx) => svc.recordChallan(tx, actor(request), request.session.brnch, request.body),
-        request.txOpts('taxch.create'),
+      const e = await app.db.withTx(
+        (tx) => svc.recordReceived(tx, actor(request), request.session.brnch, request.body),
+        request.txOpts('taxwh.received'),
       );
-      return reply.status(201).send(ch);
+      return reply.status(201).send(e);
     },
   );
 

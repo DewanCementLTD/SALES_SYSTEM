@@ -29,25 +29,19 @@ export const zTaxWithheldCreate = z.object({
 });
 
 /**
- * BR-TWH-04: the income tax form / sales tax form — one challan the customer sent (by e-mail)
- * covering one or more of its BRVs (withheld entries of that kind), with the tax of each.
+ * BR-TWH-04: the income tax form / sales tax form — the tax a customer kept back on a BRV has come
+ * (the challan was e-mailed); the BRV number finds the withheld entry.
  */
-export const zTaxChallan = z
-  .object({
-    taxKind: z.enum(['IT', 'ST']),
-    customerCode: z.string().trim().min(1, 'Choose the customer').max(11),
-    challanNo: z.string().trim().min(1, 'Enter the challan number').max(60),
-    challanDate: zIsoDate,
-    remarks: z.string().trim().max(400).nullable().optional(),
-    lines: z
-      .array(z.object({ twId: z.number().int().positive(), amount: zPos }))
-      .min(1, 'Tick at least one BRV')
-      .max(200),
-  })
-  .refine((c) => new Set(c.lines.map((l) => l.twId)).size === c.lines.length, {
-    path: ['lines'],
-    message: 'A BRV appears twice',
-  });
+export const zTaxReceived = z.object({
+  taxKind: z.enum(['IT', 'ST']),
+  brvNo: z
+    .string()
+    .trim()
+    .regex(/^\d{1,12}$/, 'Enter the BRV number'),
+  receivedDate: zIsoDate,
+  amount: zPos,
+  remarks: z.string().trim().max(400).nullable().optional(),
+});
 
 /** BR-TWH-01: DCL's tax (exemption) certificate — covers all customers of the branch. */
 export const zTaxExemptCert = z

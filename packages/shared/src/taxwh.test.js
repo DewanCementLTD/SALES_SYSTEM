@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { certInEffect, challanStatus, taxAllowance, zTaxChallan, zTaxExemptCert } from './taxwh.js';
+import {
+  certInEffect,
+  challanStatus,
+  taxAllowance,
+  zTaxExemptCert,
+  zTaxReceived,
+} from './taxwh.js';
 
 const cert = (o) => ({
   taxKind: 'IT',
@@ -40,36 +46,12 @@ describe('tax withholding (BR-TWH)', () => {
     expect(taxAllowance([{ amount: '1000', tax: '10', linked: '5000' }])).toBe('10.00');
   });
 
-  it('BR-TWH-04: a challan needs its number, date and at least one BRV, each once', () => {
-    const base = {
-      taxKind: 'IT',
-      customerCode: '912-351',
-      challanNo: 'CPR-1',
-      challanDate: '2026-12-10',
-    };
-    expect(zTaxChallan.safeParse({ ...base, lines: [] }).success).toBe(false);
-    expect(
-      zTaxChallan.safeParse({ ...base, challanNo: '', lines: [{ twId: 1, amount: '200' }] })
-        .success,
-    ).toBe(false);
-    expect(
-      zTaxChallan.safeParse({
-        ...base,
-        lines: [
-          { twId: 1, amount: '200' },
-          { twId: 1, amount: '5' },
-        ],
-      }).success,
-    ).toBe(false);
-    expect(
-      zTaxChallan.safeParse({
-        ...base,
-        lines: [
-          { twId: 1, amount: '200' },
-          { twId: 2, amount: '50.5' },
-        ],
-      }).success,
-    ).toBe(true);
+  it('BR-TWH-04: the tax form needs the BRV number, the date and an amount', () => {
+    const base = { taxKind: 'IT', brvNo: '227002357', receivedDate: '2026-12-10', amount: '200' };
+    expect(zTaxReceived.safeParse(base).success).toBe(true);
+    expect(zTaxReceived.safeParse({ ...base, brvNo: 'CPR-1' }).success).toBe(false);
+    expect(zTaxReceived.safeParse({ ...base, amount: '0' }).success).toBe(false);
+    expect(zTaxReceived.safeParse({ ...base, receivedDate: '' }).success).toBe(false);
   });
 
   it('BR-TWH-05: a BRV tax is pending until a challan, partial, then received', () => {

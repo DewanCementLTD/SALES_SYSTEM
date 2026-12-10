@@ -113,9 +113,10 @@ test('P4-03: incentive scheme → preview (no invoices in the sandbox period)', 
   await page.screenshot({ path: `${SHOTS}/44-incentive-preview.png` });
 });
 
-test('P4-05: record tax withheld, income tax form challan, see the outstanding per customer', async ({
+test('P4-05: record tax withheld on a BRV, income tax form by BRV no., entry shows received', async ({
   page,
 }) => {
+  const brvNo = String(Date.now()).slice(-9);
   await login(page);
   await page.goto('/accounts/tax-withheld');
   await page.getByRole('button', { name: 'Record tax withheld' }).click();
@@ -128,27 +129,23 @@ test('P4-05: record tax withheld, income tax form challan, see the outstanding p
     .click();
   await dlg.getByLabel('Amount (PKR)').fill('12500');
   await dlg.getByLabel('Doc', { exact: true }).fill('BRV');
-  await dlg.getByLabel('Doc #').fill('227002357');
+  await dlg.getByLabel('Doc #').fill(brvNo);
   await dlg.getByRole('button', { name: 'Save' }).click();
-  await expect(page.getByRole('cell', { name: 'BRV 227002357' }).first()).toBeVisible();
-  await page
-    .getByRole('link', { name: /^Record the challan for BRV 227002357/ })
-    .first()
-    .click();
-  // BR-TWH-04: the income tax form — the challan against the customer's BRV, credited at once
+  await expect(page.getByRole('cell', { name: `BRV ${brvNo}` }).first()).toBeVisible();
+  // BR-TWH-04: the income tax form — found by the BRV number, credited at once
+  await page.goto('/accounts/tax-form?kind=IT');
   await expect(page.getByRole('heading', { name: 'Income tax form' })).toBeVisible();
-  await page.getByLabel('Challan no. (CPR)').fill(`CPR-E2E-${Date.now()}`);
-  await page.getByRole('checkbox', { name: 'Include BRV 227002357' }).first().check();
-  await page
-    .getByRole('textbox', { name: 'Tax on the challan for BRV 227002357' })
-    .first()
-    .fill('10000');
-  await page.getByRole('button', { name: 'Record challan' }).click();
-  await expect(page.getByText('Total credited')).toBeVisible();
-  await page.screenshot({ path: `${SHOTS}/45b-tax-challan.png` });
-  await page.goto('/accounts/tax-withheld');
-  await page.getByRole('tab', { name: 'Per customer' }).click();
-  await expect(page.getByRole('row', { name: /102-04/ }).first()).toContainText('2,500.00');
+  await page.getByLabel('BRV no.').fill(brvNo);
+  await page.getByRole('button', { name: 'Find' }).click();
+  await expect(page.getByText('102-04').first()).toBeVisible();
+  await page.getByLabel('Income tax (PKR)').fill('10000');
+  await page.screenshot({ path: `${SHOTS}/45b-income-tax-form.png` });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  // back on Tax withheld, filtered to the BRV: the entry's challan column shows it received
+  await expect(page.getByRole('heading', { name: 'Tax withheld' })).toBeVisible();
+  const row = page.getByRole('row', { name: new RegExp(`BRV ${brvNo}`) });
+  await expect(row).toContainText('part received');
+  await expect(row).toContainText('2,500.00');
   await page.screenshot({ path: `${SHOTS}/45-tax-withheld.png` });
 });
 
