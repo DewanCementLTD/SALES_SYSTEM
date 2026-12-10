@@ -1,5 +1,6 @@
 // Tax withheld by customers (TASKS P4-05, SCHEMA TAX_WITHHELD): income tax (IT) or sales tax (ST)
-// a customer deducted when paying, and the tax certificates received against it (R12 block 7).
+// a customer deducted when paying (kept in the register, not the ledger), and the tax challans
+// received against it, which credit the customer's ledger (R12 block 7).
 import { z } from 'zod';
 import { dec, moneyStr } from './money.js';
 import { zIsoDate } from './validators.js';
@@ -27,16 +28,29 @@ export const zTaxWithheldCreate = z.object({
   remarks: z.string().trim().max(400).nullable().optional(),
 });
 
-/** BR-TWH-04: a tax challan line received against a withheld entry (dated). */
-export const zTaxCertificate = z.object({
-  amount: zPos,
-  challanNo: z.string().trim().min(1, 'Enter the challan number').max(60),
-  challanDate: zIsoDate,
-  remarks: z.string().trim().max(400).nullable().optional(),
-});
+/**
+ * BR-TWH-04: the income tax form / sales tax form — one challan the customer sent (by e-mail)
+ * covering one or more of its BRVs (withheld entries of that kind), with the tax of each.
+ */
+export const zTaxChallan = z
+  .object({
+    taxKind: z.enum(['IT', 'ST']),
+    customerCode: z.string().trim().min(1, 'Choose the customer').max(11),
+    challanNo: z.string().trim().min(1, 'Enter the challan number').max(60),
+    challanDate: zIsoDate,
+    remarks: z.string().trim().max(400).nullable().optional(),
+    lines: z
+      .array(z.object({ twId: z.number().int().positive(), amount: zPos }))
+      .min(1, 'Tick at least one BRV')
+      .max(200),
+  })
+  .refine((c) => new Set(c.lines.map((l) => l.twId)).size === c.lines.length, {
+    path: ['lines'],
+    message: 'A BRV appears twice',
+  });
 
-/** BR-TWH-01: a customer tax certificate; while in effect the customer pays in full. */
-export const zCustomerTaxCert = z
+/** BR-TWH-01: DCL's tax (exemption) certificate — covers all customers of the branch. */
+export const zTaxExemptCert = z
   .object({
     taxKind: z.enum(['IT', 'ST']),
     certNo: z.string().trim().min(1, 'Enter the certificate number').max(60),
@@ -48,6 +62,17 @@ export const zCustomerTaxCert = z
     path: ['validTo'],
     message: 'Valid to must be on or after valid from',
   });
+
+/**
+ * BR-TWH-05: where a BRV's withheld tax stands — PENDING (no challan yet), PARTIAL, RECEIVED.
+ * @param {{ amount: any, certReceived: any }} e
+ */
+export function challanStatus(e) {
+  const amt = dec(e.amount ?? 0);
+  const got = dec(e.certReceived ?? 0);
+  if (got.lte(0)) return 'PENDING';
+  return got.gte(amt) ? 'RECEIVED' : 'PARTIAL';
+}
 
 /**
  * BR-TWH-01: the certificate of a kind in effect on a date (ACTIVE, from ≤ date ≤ to), or null.

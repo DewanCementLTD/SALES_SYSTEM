@@ -39,50 +39,86 @@ describe('tax withheld (P4-05)', () => {
     const e = r.json();
     expect(e).toMatchObject({ amount: '12500.00', certReceived: '0.00', outstanding: '12500.00' });
 
-    r = await fin.post(`/api/v1/tax-withheld/${e.twId}/certificate`, {
-      amount: '10000',
+    // BR-TWH-04: the income tax form — one challan covering this BRV and a second one
+    const e2 = (
+      await fin.post('/api/v1/tax-withheld', { ...entry, docNo: '227002358', amount: '3000' })
+    ).json();
+    expect(
+      (await fin.get('/api/v1/tax-withheld?customer=912-351&status=PENDING'))
+        .json()
+        .items.map((x) => x.twId),
+    ).toEqual(expect.arrayContaining([e.twId, e2.twId]));
+    const ledgerCr = async (n) =>
+      Number(
+        (
+          await t.db.read((tx) =>
+            tx.one(
+              `SELECT SUM(CREDIT) AS CR FROM CUSTOMER_LEDGER WHERE BRNCH = 1 AND DOC_TYPE = 'CN'
+                AND DOC_NO = :n AND LEDGER_TYPE = 'DC'`,
+              { n },
+            ),
+          )
+        ).CR ?? 0,
+      );
+    const challan = {
+      taxKind: 'IT',
+      customerCode: '912-351',
       challanNo: 'CPR-2026-881',
       challanDate: '2026-11-24',
+      lines: [
+        { twId: e.twId, amount: '10000' },
+        { twId: e2.twId, amount: '3000' },
+      ],
+    };
+    r = await fin.post('/api/v1/tax-challans', { ...challan, challanDate: '2026-11-26' });
+    expect(r.json().ruleId).toBe('BR-DQ-01'); // future date
+    r = await fin.post('/api/v1/tax-challans', {
+      ...challan,
+      lines: [{ twId: e2.twId, amount: '3000.01' }],
     });
-    expect(r.statusCode, r.body).toBe(200);
-    expect(r.json()).toMatchObject({ certReceived: '10000.00', outstanding: '2500.00' });
-    // BR-TWH-04: the challan writes a DRAFT withholding-tax credit note (009) of its amount
-    const note = (await fin.get(`/api/v1/notes/1/C/${r.json().noteSrlNo}`)).json();
+    expect(r.json().ruleId).toBe('BR-TWH-04'); // above what is outstanding
+    r = await fin.post('/api/v1/tax-challans', { ...challan, taxKind: 'ST' });
+    expect(r.statusCode).toBe(400); // the entries are income tax
+    r = await fin.post('/api/v1/tax-challans', challan);
+    expect(r.statusCode, r.body).toBe(201);
+    const ch = r.json();
+    expect(ch).toMatchObject({ brvs: 2, amount: '13000.00', noteStatus: 'POSTED' });
+    // the challan credits the customer at once: a posted withholding-tax credit note (009)
+    const note = (await fin.get(`/api/v1/notes/1/C/${ch.noteSrlNo}`)).json();
     expect(note).toMatchObject({
       noteType: '009',
-      status: 'DRAFT',
+      status: 'POSTED',
       customerCode: '912-351',
-      net: '10000.00',
-      sourceRun: `TWH ${e.twId}`,
+      net: '13000.00',
     });
-    const one = (await fin.get(`/api/v1/tax-withheld/${e.twId}`)).json();
-    expect(one.challans).toEqual([
-      expect.objectContaining({
-        challanNo: 'CPR-2026-881',
-        challanDate: '2026-11-24',
-        amount: '10000.00',
-        noteSrlNo: r.json().noteSrlNo,
-      }),
-    ]);
+    expect(await ledgerCr(ch.noteSrlNo)).toBe(13000);
+    expect((await fin.get(`/api/v1/tax-withheld/${e.twId}`)).json()).toMatchObject({
+      certReceived: '10000.00',
+      outstanding: '2500.00',
+      challanStatus: 'PARTIAL',
+      challans: [expect.objectContaining({ challanNo: 'CPR-2026-881', amount: '10000.00' })],
+    });
+    expect((await fin.get(`/api/v1/tax-withheld/${e2.twId}`)).json().challanStatus).toBe(
+      'RECEIVED',
+    );
     expect(
-      (
-        await fin.post(`/api/v1/tax-withheld/${e.twId}/certificate`, {
-          amount: '1',
-          challanNo: 'X',
-          challanDate: '2026-11-26',
-        })
-      ).json().ruleId,
-    ).toBe('BR-DQ-01'); // future date
-    r = await fin.post(`/api/v1/tax-withheld/${e.twId}/certificate`, {
-      amount: '2500.01',
-      challanNo: 'CPR-2',
-      challanDate: '2026-11-24',
+      (await fin.get('/api/v1/tax-challans/1/IT/CPR-2026-881')).json().lines.map((l) => l.docNo),
+    ).toEqual(['227002357', '227002358']);
+    r = await fin.post('/api/v1/tax-challans', {
+      ...challan,
+      challanNo: 'cpr-2026-881',
+      lines: [{ twId: e.twId, amount: '1' }],
     });
-    expect(r.statusCode).toBe(422);
+    expect(r.json().ruleId).toBe('BR-TWH-04'); // the same challan twice
+    const cs = (await fin.get('/api/v1/tax-withheld/challan-summary?from=2026-11-10&to=2026-11-10'))
+      .json()
+      .items.find((x) => x.taxKind === 'IT');
+    expect(cs.received).toBeGreaterThanOrEqual(1);
+    expect(cs.partial).toBeGreaterThanOrEqual(1);
     r = await fin.post(`/api/v1/tax-withheld/${e.twId}/reverse`, {
       reason: 'Entered on the wrong customer',
     });
-    expect(r.statusCode).toBe(409); // a certificate is on it
+    expect(r.statusCode).toBe(409); // a challan is on it
 
     const wrong = (
       await fin.post('/api/v1/tax-withheld', { ...entry, taxKind: 'ST', amount: '800' })
@@ -105,8 +141,8 @@ describe('tax withheld (P4-05)', () => {
     expect(sum.filter((x) => x.customerCode === '912-351')).toEqual([
       expect.objectContaining({
         taxKind: 'IT',
-        amount: '12500.00',
-        certReceived: '10000.00',
+        amount: '15500.00',
+        certReceived: '13000.00',
         outstanding: '2500.00',
       }),
     ]); // the ST entry and its reversal net to zero
@@ -114,23 +150,17 @@ describe('tax withheld (P4-05)', () => {
     expect(asOfBefore.some((x) => x.customerCode === '912-351')).toBe(false);
 
     const isb = await as({ 2: ['FINANCE'] }, 2);
-    expect(
-      (
-        await isb.post(`/api/v1/tax-withheld/${e.twId}/certificate`, {
-          amount: '1',
-          challanNo: 'X',
-          challanDate: '2026-11-24',
-        })
-      ).statusCode,
-    ).toBe(404);
+    r = await isb.post('/api/v1/tax-challans', { ...challan, challanNo: 'X' });
+    expect(r.statusCode).toBe(400); // Karachi entries cannot go on a Hattar challan
+    expect((await isb.get('/api/v1/tax-challans/1/IT/CPR-2026-881')).statusCode).toBe(403);
     expect((await isb.get('/api/v1/tax-withheld')).json().items.every((x) => x.brnch === 2)).toBe(
       true,
     );
   });
 
-  it('BR-TWH-01: certificates per customer, no overlap, cancel; in effect today', async () => {
-    const mk = await as({ 1: ['MARKETING'] });
-    const url = '/api/v1/customers/1/912-351/tax-certs';
+  it('BR-TWH-01: DCL certificates for all customers, no overlap, cancel; in effect today', async () => {
+    const mk = await as({ 1: ['FINANCE'] });
+    const url = '/api/v1/tax-certs/1';
     const cert = {
       taxKind: 'IT',
       certNo: 'EXM-159-01',
@@ -151,8 +181,9 @@ describe('tax withheld (P4-05)', () => {
     });
     expect(r.json()).toMatchObject({ status: 'CANCELLED' });
     expect((await mk.get(url)).json().inEffect.IT).toBeNull();
-    const isb = await as({ 2: ['MARKETING'] }, 2);
+    const isb = await as({ 2: ['FINANCE'] }, 2);
     expect((await isb.get(url)).statusCode).toBe(403);
+    expect((await isb.get('/api/v1/tax-certs/2')).json().inEffect.IT).toBeNull();
   });
 
   it('BR-TWH-01/02: tax kept back on a BRV goes to the register at verification, not with a certificate', async () => {
@@ -196,8 +227,8 @@ describe('tax withheld (P4-05)', () => {
     );
     expect(Number(led.CR)).toBe(980000);
 
-    // with an income-tax certificate in effect, no income tax can be kept back
-    await mk.post('/api/v1/customers/1/912-351/tax-certs', {
+    // with DCL's income-tax certificate in effect, no customer keeps income tax back
+    await fin.post('/api/v1/tax-certs/1', {
       taxKind: 'IT',
       certNo: 'EXM-9',
       validFrom: '2026-11-01',

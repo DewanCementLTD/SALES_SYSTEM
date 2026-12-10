@@ -113,7 +113,7 @@ test('P4-03: incentive scheme → preview (no invoices in the sandbox period)', 
   await page.screenshot({ path: `${SHOTS}/44-incentive-preview.png` });
 });
 
-test('P4-05: record tax withheld, add a challan, see the outstanding per customer', async ({
+test('P4-05: record tax withheld, income tax form challan, see the outstanding per customer', async ({
   page,
 }) => {
   await login(page);
@@ -132,12 +132,21 @@ test('P4-05: record tax withheld, add a challan, see the outstanding per custome
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('cell', { name: 'BRV 227002357' }).first()).toBeVisible();
   await page
-    .getByRole('button', { name: /^Challan for entry/ })
+    .getByRole('link', { name: /^Record the challan for BRV 227002357/ })
     .first()
     .click();
-  await page.getByLabel('Challan no.').fill('CPR-2026-881');
-  await page.getByLabel('Tax on the challan (PKR)').fill('10000');
-  await page.getByRole('dialog').getByRole('button', { name: 'Record' }).click();
+  // BR-TWH-04: the income tax form — the challan against the customer's BRV, credited at once
+  await expect(page.getByRole('heading', { name: 'Income tax form' })).toBeVisible();
+  await page.getByLabel('Challan no. (CPR)').fill(`CPR-E2E-${Date.now()}`);
+  await page.getByRole('checkbox', { name: 'Include BRV 227002357' }).first().check();
+  await page
+    .getByRole('textbox', { name: 'Tax on the challan for BRV 227002357' })
+    .first()
+    .fill('10000');
+  await page.getByRole('button', { name: 'Record challan' }).click();
+  await expect(page.getByText('Total credited')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/45b-tax-challan.png` });
+  await page.goto('/accounts/tax-withheld');
   await page.getByRole('tab', { name: 'Per customer' }).click();
   await expect(page.getByRole('row', { name: /102-04/ }).first()).toContainText('2,500.00');
   await page.screenshot({ path: `${SHOTS}/45-tax-withheld.png` });

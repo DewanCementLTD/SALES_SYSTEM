@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { certInEffect, taxAllowance, zCustomerTaxCert, zTaxCertificate } from './taxwh.js';
+import { certInEffect, challanStatus, taxAllowance, zTaxChallan, zTaxExemptCert } from './taxwh.js';
 
 const cert = (o) => ({
   taxKind: 'IT',
@@ -22,8 +22,8 @@ describe('tax withholding (BR-TWH)', () => {
 
   it('BR-TWH-01: valid to cannot be before valid from', () => {
     const base = { taxKind: 'IT', certNo: 'X-1', validFrom: '2026-07-01' };
-    expect(zCustomerTaxCert.safeParse({ ...base, validTo: '2026-06-30' }).success).toBe(false);
-    expect(zCustomerTaxCert.safeParse({ ...base, validTo: '2026-07-01' }).success).toBe(true);
+    expect(zTaxExemptCert.safeParse({ ...base, validTo: '2026-06-30' }).success).toBe(false);
+    expect(zTaxExemptCert.safeParse({ ...base, validTo: '2026-07-01' }).success).toBe(true);
   });
 
   it('BR-TWH-03: the OC may be short by the tax withheld on its BRVs, pro rata to the link', () => {
@@ -40,11 +40,41 @@ describe('tax withholding (BR-TWH)', () => {
     expect(taxAllowance([{ amount: '1000', tax: '10', linked: '5000' }])).toBe('10.00');
   });
 
-  it('BR-TWH-04: a challan needs its number and date', () => {
-    expect(zTaxCertificate.safeParse({ amount: '200' }).success).toBe(false);
+  it('BR-TWH-04: a challan needs its number, date and at least one BRV, each once', () => {
+    const base = {
+      taxKind: 'IT',
+      customerCode: '912-351',
+      challanNo: 'CPR-1',
+      challanDate: '2026-12-10',
+    };
+    expect(zTaxChallan.safeParse({ ...base, lines: [] }).success).toBe(false);
     expect(
-      zTaxCertificate.safeParse({ amount: '200', challanNo: 'CPR-1', challanDate: '2026-12-10' })
+      zTaxChallan.safeParse({ ...base, challanNo: '', lines: [{ twId: 1, amount: '200' }] })
         .success,
+    ).toBe(false);
+    expect(
+      zTaxChallan.safeParse({
+        ...base,
+        lines: [
+          { twId: 1, amount: '200' },
+          { twId: 1, amount: '5' },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      zTaxChallan.safeParse({
+        ...base,
+        lines: [
+          { twId: 1, amount: '200' },
+          { twId: 2, amount: '50.5' },
+        ],
+      }).success,
     ).toBe(true);
+  });
+
+  it('BR-TWH-05: a BRV tax is pending until a challan, partial, then received', () => {
+    expect(challanStatus({ amount: '200', certReceived: '0' })).toBe('PENDING');
+    expect(challanStatus({ amount: '200', certReceived: '150' })).toBe('PARTIAL');
+    expect(challanStatus({ amount: '200', certReceived: '200' })).toBe('RECEIVED');
   });
 });

@@ -1,18 +1,20 @@
 'use client';
 
-// Accounts › Tax withheld (TASKS P4-05, R12 block 7, BR-TWH-02/04): income / sales tax customers
-// deducted when paying (written from the BRV at verification, or entered here), the tax challans
-// received against each entry (each writes a DRAFT withholding-tax credit note), and the
-// outstanding per customer. A wrong entry is cancelled by a reversing entry (no challan on it).
+// Accounts › Tax withheld (TASKS P4-05, R12 block 7, BR-TWH-02/04/05): income / sales tax customers
+// kept back on their BRVs (written at verification — a register, not the ledger), and for each BRV
+// whether its tax challan has come: received / part received / pending, with counts per tax. The
+// challan itself is recorded on the income tax / sales tax form, which credits the ledger. A wrong
+// entry is cancelled by a reversing entry (no challan on it).
 import { TAX_KINDS, businessDate, zTaxWithheldCreate } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, Loader2, Plus, ReceiptText, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
 import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable } from '@/components/common/data-table';
 import { ReasonDialog } from '@/components/common/dialogs';
-import { PageHeader, ProblemAlert, Section } from '@/components/common/page';
+import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { CustomerPicker } from '@/components/customers/customer-picker';
 import { Button } from '@/components/ui/button';
 import {
@@ -164,115 +166,34 @@ function NewEntryDialog({ open, onOpenChange, onDone }) {
   );
 }
 
-function CertificateDialog({ entry, onOpenChange, onDone }) {
-  const [amount, setAmount] = useState('');
-  const [challanNo, setChallanNo] = useState('');
-  const [challanDate, setChallanDate] = useState(businessDate(new Date()));
-  const [remarks, setRemarks] = useState('');
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const save = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api(`/tax-withheld/${entry.twId}/certificate`, {
-        method: 'POST',
-        body: { amount, challanNo, challanDate, remarks: remarks || null },
-      });
-      toast.success(
-        `Challan recorded — credit note ${res.noteSrlNo} drafted: submit it in Accounts › Credit / debit notes`,
-      );
-      setAmount('');
-      setChallanNo('');
-      setRemarks('');
-      onDone();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Dialog open={!!entry} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <form onSubmit={save}>
-          <DialogHeader>
-            <DialogTitle>Tax challan received</DialogTitle>
-            <DialogDescription>
-              {entry
-                ? `${entry.customerCode} · ${TAX_KINDS[entry.taxKind]} · outstanding ${fmtPKR(entry.outstanding)}`
-                : ''}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="my-4 space-y-3">
-            <ProblemAlert error={error} />
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="tc-no">Challan no.</Label>
-                <Input
-                  id="tc-no"
-                  maxLength={60}
-                  value={challanNo}
-                  onChange={(e) => setChallanNo(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="tc-date">Challan date</Label>
-                <Input
-                  id="tc-date"
-                  type="date"
-                  value={challanDate}
-                  onChange={(e) => setChallanDate(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tc-amount">Tax on the challan (PKR)</Label>
-              <Input
-                id="tc-amount"
-                inputMode="decimal"
-                className="text-right tabular-nums"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="tc-remarks">Remarks</Label>
-              <Input
-                id="tc-remarks"
-                maxLength={400}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <p className="mr-auto text-xs text-muted-foreground">
-              A withholding-tax credit note is drafted for the customer.
-            </p>
-            <Button type="submit" disabled={busy || !amount || !challanNo || !challanDate}>
-              {busy && <Loader2 className="size-4 animate-spin" />} Record
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
+const STATUS = {
+  PENDING: ['warning', 'challan pending'],
+  PARTIAL: ['info', 'part received'],
+  RECEIVED: ['success', 'received'],
+  REVERSED: ['neutral', 'reversed'],
+};
 
 export default function TaxWithheldPage() {
   const s = useSession();
   const qc = useQueryClient();
   const [f, setF] = useQueryStates({
     view: parseAsString.withDefault('entries'),
+    status: parseAsString.withDefault('all'),
+    kind: parseAsString.withDefault('all'),
     page: parseAsInteger.withDefault(1),
   });
   const [newOpen, setNewOpen] = useState(false);
-  const [cert, setCert] = useState(null);
   const [rev, setRev] = useState(null);
-  const params = { page: f.page, pageSize: 50 };
+  const params = {
+    page: f.page,
+    pageSize: 50,
+    status: f.status === 'all' ? undefined : f.status,
+    kind: f.kind === 'all' ? undefined : f.kind,
+  };
+  const chSummary = useQuery({
+    queryKey: ['tax-withheld', 'challan-summary'],
+    queryFn: () => api('/tax-withheld/challan-summary'),
+  });
   const entries = useQuery({
     queryKey: ['tax-withheld', 'list', params],
     queryFn: () => api(`/tax-withheld${qs(params)}`),
@@ -322,23 +243,30 @@ export default function TaxWithheldPage() {
       cell: ({ row }) => <span className="tabular-nums">{fmtPKR(row.original.outstanding)}</span>,
     },
     {
+      id: 'st',
+      header: 'Challan',
+      cell: ({ row }) => {
+        const [tone, text] = STATUS[row.original.challanStatus] ?? ['neutral', ''];
+        return <StatusBadge tone={tone}>{text}</StatusBadge>;
+      },
+    },
+    {
       id: 'x',
       header: '',
       cell: ({ row }) => {
         const e = row.original;
         const open = e.docType !== 'REV' && !e.reversedBy;
-        if (!canEdit || !open)
-          return e.reversedBy ? <span className="text-muted-foreground">reversed</span> : null;
+        if (!canEdit || !open) return null;
         return (
           <div className="flex justify-end gap-1">
             {Number(e.outstanding) > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setCert(e)}
-                aria-label={`Challan for entry ${e.twId}`}
-              >
-                <FileCheck2 className="size-4" />
+              <Button size="sm" variant="ghost" asChild>
+                <Link
+                  href={`/accounts/tax-challans/new?kind=${e.taxKind}&customer=${encodeURIComponent(e.customerCode)}`}
+                  aria-label={`Record the challan for ${e.docType ?? ''} ${e.docNo ?? e.twId}`}
+                >
+                  <FileCheck2 className="size-4" />
+                </Link>
               </Button>
             )}
             {Number(e.certReceived) === 0 && (
@@ -371,7 +299,7 @@ export default function TaxWithheldPage() {
       <PageHeader
         icon={ReceiptText}
         title="Tax withheld"
-        subtitle="Income and sales tax customers kept back when paying (from the BRV), the tax challans received, and what is still outstanding."
+        subtitle="Income and sales tax customers kept back on their BRVs, and for each BRV whether its tax challan has come. The ledger is credited only when the challan is recorded."
         crumbs={[{ label: 'Accounts' }, { label: 'Tax withheld' }]}
         actions={
           canEdit && (
@@ -381,6 +309,28 @@ export default function TaxWithheldPage() {
           )
         }
       />
+      <div className="mb-4 grid gap-3 sm:grid-cols-2">
+        {(chSummary.data?.items ?? []).map((x) => (
+          <div key={x.taxKind} className="rounded-lg border bg-card p-4 text-sm">
+            <div className="text-xs text-muted-foreground">{TAX_KINDS[x.taxKind]} on BRVs</div>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+              <span>
+                <span className="font-semibold text-success">{x.received}</span> received
+              </span>
+              <span>
+                <span className="font-semibold">{x.partial}</span> part received
+              </span>
+              <span>
+                <span className="font-semibold text-warning">{x.pending}</span> pending
+              </span>
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground tabular-nums">
+              Withheld {fmtPKR(x.withheld)} · challans {fmtPKR(x.challans)} · outstanding{' '}
+              {fmtPKR(x.outstanding)}
+            </div>
+          </div>
+        ))}
+      </div>
       <Section>
         <Tabs value={f.view} onValueChange={(v) => setF({ view: v, page: 1 })} className="mb-3">
           <TabsList>
@@ -390,6 +340,32 @@ export default function TaxWithheldPage() {
         </Tabs>
         {f.view === 'entries' ? (
           <>
+            <div className="mb-3 flex flex-wrap gap-3">
+              <Select value={f.status} onValueChange={(v) => setF({ status: v, page: 1 })}>
+                <SelectTrigger className="w-48" aria-label="Challan status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All BRVs</SelectItem>
+                  <SelectItem value="PENDING">Challan pending</SelectItem>
+                  <SelectItem value="PARTIAL">Part received</SelectItem>
+                  <SelectItem value="RECEIVED">Received</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={f.kind} onValueChange={(v) => setF({ kind: v, page: 1 })}>
+                <SelectTrigger className="w-40" aria-label="Tax">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Both taxes</SelectItem>
+                  {Object.entries(TAX_KINDS).map(([k, label]) => (
+                    <SelectItem key={k} value={k}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <ProblemAlert error={entries.error} className="mb-3" />
             <DataTable
               columns={columns}
@@ -414,7 +390,6 @@ export default function TaxWithheldPage() {
         )}
       </Section>
       {newOpen && <NewEntryDialog open={newOpen} onOpenChange={setNewOpen} onDone={refresh} />}
-      <CertificateDialog entry={cert} onOpenChange={(o) => !o && setCert(null)} onDone={refresh} />
       <ReasonDialog
         open={!!rev}
         onOpenChange={(o) => !o && setRev(null)}

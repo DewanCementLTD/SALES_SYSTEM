@@ -425,6 +425,19 @@ async function postNote(tx, actor, note) {
 }
 
 /**
+ * A system note whose evidence is its source document (BR-TWH-04: the tax challan) is posted at
+ * once, without a NOTE_POST request: DRAFT → PENDING_APPROVAL (no request) → POSTED, the same
+ * path as a submit when no approval rule applies. Both ledgers in the caller's transaction.
+ */
+export async function postAtOnce(tx, actor, brnch, kind, srlNo) {
+  const note = await getNote(tx, brnch, kind, srlNo, { forUpdate: true });
+  if (note.status !== 'DRAFT') throw Errors.invalidState(`Note ${srlNo} is ${note.status}`);
+  await setStatus(tx, actor, note, 'PENDING_APPROVAL', ', APPROVAL_REQ_ID = NULL');
+  await postNote(tx, actor, await getNote(tx, brnch, kind, srlNo));
+  return getNote(tx, brnch, kind, srlNo);
+}
+
+/**
  * Submit a DRAFT (BR-NOTE-03): NOTE_POST approval request, or straight to POSTED when no rule
  * applies (then the user needs `note.post`).
  * @param {{ canPost: boolean }} opts

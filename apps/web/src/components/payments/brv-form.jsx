@@ -272,21 +272,14 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
   });
   const { control, register, setValue, formState } = form;
   const brvDate = useWatch({ control, name: 'brvDate' });
-  const customerCode = useWatch({ control, name: 'customerCode' });
-  // BR-TWH-01: with a certificate in effect the customer pays in full (no tax kept back)
+  // BR-TWH-01: with DCL's certificate in effect customers pay in full (no tax kept back)
+  const certDate = brvDate || today;
   const certs = useQuery({
-    queryKey: qk.taxCerts(brnch, customerCode),
-    queryFn: () => api(`/customers/${brnch}/${encodeURIComponent(customerCode)}/tax-certs`),
-    enabled: !!customerCode && can('customer.view'),
+    queryKey: qk.taxCerts(brnch, certDate),
+    queryFn: () => api(`/tax-certs/${brnch}?date=${certDate}`),
+    enabled: can('brv.view'),
   });
-  const inEffect = (kind) =>
-    (certs.data?.items ?? []).find(
-      (c) =>
-        c.status === 'ACTIVE' &&
-        c.taxKind === kind &&
-        c.validFrom <= (brvDate || today) &&
-        c.validTo >= (brvDate || today),
-    );
+  const inEffect = (kind) => certs.data?.inEffect?.[kind] ?? null;
   const certIT = inEffect('IT');
   const certST = inEffect('ST');
   const nextNo = useNextNumberLabel('BRV', brvDate, !brv);
@@ -434,8 +427,8 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
               error={err('salesTax')}
               hint={
                 certST
-                  ? `Sales tax certificate ${certST.certNo} in effect: customer pays in full`
-                  : 'Sales tax the customer kept back from this payment'
+                  ? `DCL sales tax certificate ${certST.certNo} in effect: customers pay in full`
+                  : 'Kept back by the customer: goes to the tax withheld register, credited to the ledger when the challan comes'
               }
             >
               <Input
@@ -452,8 +445,8 @@ export function BrvForm({ brnch, brv, editable, can, mine, onSave, onCommand, on
               error={err('tax')}
               hint={
                 certIT
-                  ? `Income tax certificate ${certIT.certNo} in effect: customer pays in full`
-                  : 'Income tax the customer kept back from this payment'
+                  ? `DCL income tax certificate ${certIT.certNo} in effect: customers pay in full`
+                  : 'Kept back by the customer: goes to the tax withheld register, credited to the ledger when the challan comes'
               }
             >
               <Input

@@ -7,18 +7,22 @@
 // Permissions: note.view / note.create (no tax-withheld permission in PERMISSIONS.md: default to
 // confirm with Finance).
 //
-// Process (user, 10 Dec 2026; BR-TWH-01…05): a customer without a tax certificate in effect
-// (CUSTOMER_TAX_CERT) pays the amount less the tax it withholds. The BRV carries that tax (TAX =
-// income tax, SALES_TAX = sales tax); verifying the BRV writes the entries here (DOC_TYPE BRV), a
-// bounce reverses those without a challan. The challan the customer sends later is recorded per
-// entry (TAX_CHALLAN, dated) and writes a DRAFT withholding-tax credit note (NOTE_TYPE_WHT) that
-// clears the customer's ledger once posted (note life: submit → NOTE_POST → posted).
-import { TAX_KINDS, businessDate, certInEffect, dec, moneyStr } from '@dcl/shared';
+// Process (user, 10 Dec 2026, corrected the same day; BR-TWH-01…05): DCL holds income tax /
+// sales tax (exemption) certificates that cover ALL customers of the branch (TAX_EXEMPT_CERT).
+// While none is in effect a customer pays the amount less the tax it withholds. The BRV carries
+// that tax (TAX = income tax, SALES_TAX = sales tax); verifying the BRV writes the entries here
+// (DOC_TYPE BRV) — the register only, the customer ledger is credited with the amount paid. A
+// bounce reverses the entries without a challan. The customer later e-mails the tax challan; it
+// is recorded on the income tax form / sales tax form against one or more of the customer's BRV
+// entries (TAX_CHALLAN, one row per entry, dated) and at once posts one withholding-tax credit
+// note (NOTE_TYPE_WHT) to the customer's ledgers — the challan is the evidence, so no NOTE_POST
+// request. The register then shows that BRV's tax as received (BR-TWH-05).
+import { TAX_KINDS, businessDate, certInEffect, challanStatus, dec, moneyStr } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
 import { paginate } from '../../lib/oracle/paginate.js';
 import { recordAudit } from '../audit/service.js';
-import { createNote } from '../notes/service.js';
+import { createNote, postAtOnce } from '../notes/service.js';
 import { SettingsReader } from '../settings/service.js';
 
 const ENTITY = 'TAX_WITHHELD';
@@ -45,6 +49,10 @@ function map(r) {
     amount: moneyStr(amount),
     certReceived: moneyStr(cert),
     outstanding: moneyStr(amount.minus(cert)),
+    challanStatus:
+      r.DOC_TYPE === 'REV' || r.REVERSED_BY !== null || amount.lte(0)
+        ? 'REVERSED'
+        : challanStatus({ amount, certReceived: cert }),
     remarks: r.REMARKS ?? null,
     createdBy: r.CREATED_BY,
     createdOn: r.CREATED_ON,
@@ -52,7 +60,7 @@ function map(r) {
   };
 }
 
-/** @param {{ branches: number[], customer?: string, kind?: string, from?: string, to?: string, page?: number, pageSize?: number }} o */
+/** @param {{ branches: number[], customer?: string, kind?: string, status?: string, from?: string, to?: string, page?: number, pageSize?: number }} o */
 export async function list(tx, o) {
   const bf = branchFilter('w.BRNCH', o.branches);
   const binds = { ...bf.binds };
@@ -65,6 +73,14 @@ export async function list(tx, o) {
     where.push('w.TAX_KIND = :k');
     binds.k = o.kind;
   }
+  // BR-TWH-05: open entries (not a reversal, not reversed) by where their challan stands
+  const open = `w.AMOUNT > 0 AND NVL(w.DOC_TYPE, ' ') <> 'REV' AND NOT EXISTS (SELECT 1 FROM
+    TAX_WITHHELD r WHERE r.BRNCH = w.BRNCH AND r.DOC_TYPE = 'REV' AND r.DOC_NO = TO_CHAR(w.TW_ID))`;
+  if (o.status === 'PENDING') where.push(`${open} AND w.CERT_RECEIVED = 0`);
+  if (o.status === 'PARTIAL')
+    where.push(`${open} AND w.CERT_RECEIVED > 0 AND w.CERT_RECEIVED < w.AMOUNT`);
+  if (o.status === 'RECEIVED') where.push(`${open} AND w.CERT_RECEIVED >= w.AMOUNT`);
+  if (o.status === 'OPEN') where.push(`${open} AND w.CERT_RECEIVED < w.AMOUNT`);
   if (o.from) {
     where.push(`w.TW_DATE >= TO_DATE(:fr, 'YYYY-MM-DD')`);
     binds.fr = o.from;
@@ -173,83 +189,220 @@ export async function create(tx, actor, brnch, body) {
 }
 
 /**
- * BR-TWH-04: record a tax challan received against an entry (total never above the amount) and
- * write a DRAFT withholding-tax credit note for it.
+ * BR-TWH-04: the income tax / sales tax form — one challan of a customer covering one or more of
+ * its open BRV entries of that kind (each never above what is outstanding). Writes one
+ * TAX_CHALLAN row per entry and posts one withholding-tax credit note (NOTE_TYPE_WHT) for the
+ * total at once: the customer's ledgers are credited and the entries show the tax as received.
  */
-export async function addCertificate(tx, actor, twId, { amount, challanNo, challanDate, remarks }) {
-  const e = await getOne(tx, twId, { forUpdate: true });
-  if (dec(e.amount).lte(0) || e.docType === 'REV' || e.reversedBy)
-    throw Errors.invalidState('Certificates are recorded on open withheld entries only');
-  const next = dec(e.certReceived).plus(dec(amount));
-  if (next.gt(dec(e.amount)))
-    throw Errors.rule(
-      'R12',
-      `Certificates would exceed the amount withheld (${e.amount}; already received ${e.certReceived})`,
-    );
+export async function recordChallan(tx, actor, brnch, body) {
+  const { taxKind, customerCode, challanNo, challanDate, remarks, lines } = body;
   if (challanDate > businessDate(actor.now))
     throw Errors.rule('BR-DQ-01', 'A challan cannot be dated in the future');
-  await tx.exec('UPDATE TAX_WITHHELD SET CERT_RECEIVED = :v WHERE TW_ID = :id', {
-    v: moneyStr(next),
-    id: twId,
-  });
-  const chId = await tx.nextId('SEQ_TAX_CHALLAN');
-  await tx.exec(
-    `INSERT INTO TAX_CHALLAN (CH_ID, BRNCH, TW_ID, CHALLAN_NO, CHALLAN_DATE, AMOUNT, REMARKS,
-       CREATED_BY, CREATED_ON)
-     VALUES (:id, :b, :tw, :no, TO_DATE(:d, 'YYYY-MM-DD'), :amt, :rem, :u, :now)`,
-    {
-      id: chId,
-      b: e.brnch,
-      tw: twId,
-      no: challanNo,
-      d: challanDate,
-      amt: amount,
-      rem: remarks ?? null,
-      u: actor.usrid,
-      now: actor.now,
-    },
+  const dup = await tx.one(
+    `SELECT MIN(ch.CHALLAN_NO) AS NO FROM TAX_CHALLAN ch JOIN TAX_WITHHELD w ON w.TW_ID = ch.TW_ID
+      WHERE ch.BRNCH = :b AND w.TAX_KIND = :k AND UPPER(ch.CHALLAN_NO) = UPPER(:no)`,
+    { b: brnch, k: taxKind, no: challanNo },
   );
-  // BR-TWH-04: the challan clears the tax the customer kept back → withholding-tax credit note
-  const noteType = (await new SettingsReader(tx).get(e.brnch, 'NOTE_TYPE_WHT')) ?? '009';
-  const on = e.docType && e.docNo ? ` on ${e.docType} ${e.docNo}` : '';
-  const note = await createNote(
+  if (dup?.NO)
+    throw Errors.rule(
+      'BR-TWH-04',
+      `${TAX_KINDS[taxKind]} challan ${challanNo} is already recorded`,
+      {
+        path: 'challanNo',
+      },
+    );
+  let total = dec(0);
+  const entries = [];
+  for (const [i, l] of lines.entries()) {
+    const e = await getOne(tx, l.twId, { forUpdate: true });
+    const bad = (msg) => Errors.validation(msg, [{ path: `lines.${i}.twId`, message: msg }]);
+    if (e.brnch !== brnch || e.customerCode !== customerCode)
+      throw bad(`Entry ${l.twId} is not a ${customerCode} entry of this branch`);
+    if (e.taxKind !== taxKind) throw bad(`Entry ${l.twId} is not ${TAX_KINDS[taxKind]}`);
+    if (e.challanStatus === 'REVERSED') throw bad(`Entry ${l.twId} was reversed`);
+    if (dec(l.amount).gt(dec(e.outstanding)))
+      throw Errors.rule(
+        'BR-TWH-04',
+        `${e.docType ?? ''} ${e.docNo ?? l.twId}: the challan would exceed the tax withheld (outstanding ${e.outstanding})`.trim(),
+        { path: `lines.${i}.amount` },
+      );
+    total = total.plus(dec(l.amount));
+    entries.push({ e, amount: l.amount });
+  }
+  // BR-TWH-04: the challan credits the customer → withholding-tax credit note, posted at once
+  const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_WHT')) ?? '009';
+  const docs = entries.map(({ e }) => [e.docType, e.docNo].filter(Boolean).join(' ')).join(', ');
+  const created = await createNote(
     tx,
     actor,
-    e.brnch,
+    brnch,
     {
       kind: 'C',
       noteType,
       date: challanDate,
-      customerCode: e.customerCode,
+      customerCode,
       remarks:
-        `${TAX_KINDS[e.taxKind]} withheld${on}: challan ${challanNo} of ${challanDate}`.slice(
+        `${TAX_KINDS[taxKind]} challan ${challanNo} of ${challanDate}: ${docs}${remarks ? ` — ${remarks}` : ''}`.slice(
           0,
           500,
         ),
-      lines: [{ particular: `${e.taxKind} challan ${challanNo}`, amount }],
+      lines: entries.map(({ e, amount }) => ({
+        particular:
+          `${taxKind} withheld ${[e.docType, e.docNo].filter(Boolean).join(' ') || `entry ${e.twId}`}`.slice(
+            0,
+            60,
+          ),
+        amount,
+      })),
     },
-    { sourceRun: `TWH ${twId}` },
+    { sourceRun: `TWH ${taxKind} ${challanNo}`.slice(0, 30) },
   );
-  await tx.exec('UPDATE TAX_CHALLAN SET NOTE_SRL = :n WHERE CH_ID = :id', {
-    n: Number(note.srlNo),
-    id: chId,
+  const note = await postAtOnce(tx, actor, brnch, 'C', created.srlNo);
+  for (const { e, amount } of entries) {
+    const next = moneyStr(dec(e.certReceived).plus(dec(amount)));
+    await tx.exec('UPDATE TAX_WITHHELD SET CERT_RECEIVED = :v WHERE TW_ID = :id', {
+      v: next,
+      id: e.twId,
+    });
+    await tx.exec(
+      `INSERT INTO TAX_CHALLAN (CH_ID, BRNCH, TW_ID, CHALLAN_NO, CHALLAN_DATE, AMOUNT, NOTE_SRL,
+         REMARKS, CREATED_BY, CREATED_ON, TAX_KIND, CUSTOMER_CODE)
+       VALUES (:id, :b, :tw, :no, TO_DATE(:d, 'YYYY-MM-DD'), :amt, :n, :rem, :u, :now, :k, :c)`,
+      {
+        id: await tx.nextId('SEQ_TAX_CHALLAN'),
+        b: brnch,
+        tw: e.twId,
+        no: challanNo,
+        d: challanDate,
+        amt: amount,
+        n: Number(note.srlNo),
+        rem: remarks ?? null,
+        u: actor.usrid,
+        now: actor.now,
+        k: taxKind,
+        c: customerCode,
+      },
+    );
+    await recordAudit(tx, actor.audit, {
+      entity: ENTITY,
+      key: String(e.twId),
+      action: 'CHALLAN',
+      brnch,
+      oldValues: { certReceived: e.certReceived },
+      newValues: {
+        certReceived: next,
+        added: amount,
+        challanNo,
+        challanDate,
+        noteSrlNo: note.srlNo,
+      },
+    });
+  }
+  return { ...(await getChallan(tx, brnch, taxKind, challanNo)), noteStatus: note.status };
+}
+
+const CH_COLS = `ch.BRNCH, w.TAX_KIND, ch.CHALLAN_NO, TO_CHAR(MIN(ch.CHALLAN_DATE), 'YYYY-MM-DD') AS CH_DATE,
+  w.CUSTOMER_CODE, MAX(c.CUSTOMER_NAME) AS CUSTOMER_NAME, COUNT(*) AS BRVS, SUM(ch.AMOUNT) AS AMT,
+  MAX(ch.NOTE_SRL) AS NOTE_SRL, MAX(ch.REMARKS) AS REMARKS, MAX(ch.CREATED_BY) AS CREATED_BY,
+  MAX(ch.CREATED_ON) AS CREATED_ON`;
+const CH_FROM = `TAX_CHALLAN ch JOIN TAX_WITHHELD w ON w.TW_ID = ch.TW_ID
+  LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = w.BRNCH AND c.CUSTOMER_CODE = w.CUSTOMER_CODE`;
+const CH_GROUP = 'GROUP BY ch.BRNCH, w.TAX_KIND, ch.CHALLAN_NO, w.CUSTOMER_CODE';
+const mapChallan = (r) => ({
+  brnch: Number(r.BRNCH),
+  taxKind: r.TAX_KIND,
+  challanNo: r.CHALLAN_NO,
+  challanDate: r.CH_DATE,
+  customerCode: r.CUSTOMER_CODE,
+  customerName: r.CUSTOMER_NAME ?? null,
+  brvs: Number(r.BRVS),
+  amount: moneyStr(r.AMT),
+  noteSrlNo: r.NOTE_SRL === null ? null : String(r.NOTE_SRL),
+  remarks: r.REMARKS ?? null,
+  createdBy: r.CREATED_BY,
+  createdOn: r.CREATED_ON,
+});
+
+/** BR-TWH-04: tax challans recorded (income tax / sales tax forms), newest first. */
+export async function listChallans(tx, o) {
+  const bf = branchFilter('ch.BRNCH', o.branches);
+  const binds = { ...bf.binds };
+  const where = [bf.sql];
+  if (o.kind) {
+    where.push('w.TAX_KIND = :k');
+    binds.k = o.kind;
+  }
+  if (o.customer) {
+    where.push('w.CUSTOMER_CODE = :cu');
+    binds.cu = o.customer;
+  }
+  const page = await paginate(tx, {
+    sql: `SELECT ${CH_COLS} FROM ${CH_FROM} WHERE ${where.join(' AND ')} ${CH_GROUP}
+          ORDER BY MIN(ch.CHALLAN_DATE) DESC, MAX(ch.CH_ID) DESC`,
+    binds,
+    page: o.page,
+    pageSize: o.pageSize,
   });
-  await recordAudit(tx, actor.audit, {
-    entity: ENTITY,
-    key: String(twId),
-    action: 'CERTIFICATE',
-    brnch: e.brnch,
-    reason: remarks ?? null,
-    oldValues: { certReceived: e.certReceived },
-    newValues: {
-      certReceived: moneyStr(next),
-      added: amount,
-      challanNo,
-      challanDate,
-      noteSrlNo: note.srlNo,
-    },
-  });
-  return { ...(await getOne(tx, twId)), noteSrlNo: note.srlNo };
+  return { ...page, items: page.items.map(mapChallan) };
+}
+
+/** One challan with the BRV entries it covers. */
+export async function getChallan(tx, brnch, taxKind, challanNo) {
+  const r = await tx.one(
+    `SELECT ${CH_COLS} FROM ${CH_FROM}
+      WHERE ch.BRNCH = :b AND w.TAX_KIND = :k AND ch.CHALLAN_NO = :no ${CH_GROUP}`,
+    { b: brnch, k: taxKind, no: challanNo },
+  );
+  if (!r) throw Errors.notFound(`${TAX_KINDS[taxKind] ?? 'Tax'} challan ${challanNo}`);
+  const lines = await tx.many(
+    `SELECT ch.TW_ID, ch.AMOUNT, w.DOC_TYPE, w.DOC_NO, TO_CHAR(w.TW_DATE, 'YYYY-MM-DD') AS TW_DATE,
+            w.AMOUNT AS WITHHELD
+       FROM TAX_CHALLAN ch JOIN TAX_WITHHELD w ON w.TW_ID = ch.TW_ID
+      WHERE ch.BRNCH = :b AND w.TAX_KIND = :k AND ch.CHALLAN_NO = :no ORDER BY ch.CH_ID`,
+    { b: brnch, k: taxKind, no: challanNo },
+  );
+  return {
+    ...mapChallan(r),
+    lines: lines.map((l) => ({
+      twId: Number(l.TW_ID),
+      docType: l.DOC_TYPE ?? null,
+      docNo: l.DOC_NO ?? null,
+      date: l.TW_DATE,
+      withheld: moneyStr(l.WITHHELD),
+      amount: moneyStr(l.AMOUNT),
+    })),
+  };
+}
+
+/**
+ * BR-TWH-05: how many BRVs' tax has come (challan recorded) and how many not, per kind —
+ * open entries (not reversals, not reversed) dated in the period.
+ */
+export async function challanSummary(tx, { brnch, from, to }) {
+  const rows = await tx.many(
+    `SELECT w.TAX_KIND,
+            SUM(CASE WHEN w.CERT_RECEIVED >= w.AMOUNT THEN 1 ELSE 0 END) AS N_REC,
+            SUM(CASE WHEN w.CERT_RECEIVED > 0 AND w.CERT_RECEIVED < w.AMOUNT THEN 1 ELSE 0 END) AS N_PART,
+            SUM(CASE WHEN w.CERT_RECEIVED = 0 THEN 1 ELSE 0 END) AS N_PEND,
+            SUM(w.AMOUNT) AS AMT, SUM(w.CERT_RECEIVED) AS GOT
+       FROM TAX_WITHHELD w
+      WHERE w.BRNCH = :b AND w.AMOUNT > 0 AND NVL(w.DOC_TYPE, ' ') <> 'REV'
+        AND NOT EXISTS (SELECT 1 FROM TAX_WITHHELD r WHERE r.BRNCH = w.BRNCH AND r.DOC_TYPE = 'REV'
+                         AND r.DOC_NO = TO_CHAR(w.TW_ID))
+        AND (:fr IS NULL OR w.TW_DATE >= TO_DATE(:fr, 'YYYY-MM-DD'))
+        AND (:tod IS NULL OR w.TW_DATE < TO_DATE(:tod, 'YYYY-MM-DD') + 1)
+      GROUP BY w.TAX_KIND ORDER BY w.TAX_KIND`,
+    { b: brnch, fr: from ?? null, tod: to ?? null },
+  );
+  return rows.map((r) => ({
+    taxKind: r.TAX_KIND,
+    received: Number(r.N_REC),
+    partial: Number(r.N_PART),
+    pending: Number(r.N_PEND),
+    withheld: moneyStr(r.AMT),
+    challans: moneyStr(r.GOT),
+    outstanding: moneyStr(dec(r.AMT).minus(dec(r.GOT))),
+  }));
 }
 
 /** BR-TWH-02: entries for the tax a customer withheld on a verified BRV (income / sales tax). */
@@ -283,15 +436,14 @@ export async function reverseForBrv(tx, actor, brnch, receiptNo, reason) {
   for (const r of rows) await reverse(tx, actor, Number(r.TW_ID), reason);
 }
 
-// ---------------------------------------------------------------- customer tax certificates
-const CERT_COLS = `CERT_ID, BRNCH, CUSTOMER_CODE, TAX_KIND, CERT_NO,
+// ---------------------------------------------------- DCL tax (exemption) certificates
+const CERT_COLS = `CERT_ID, BRNCH, TAX_KIND, CERT_NO,
   TO_CHAR(VALID_FROM, 'YYYY-MM-DD') AS VF, TO_CHAR(VALID_TO, 'YYYY-MM-DD') AS VT, REMARKS, STATUS,
   ROW_VER, CREATED_BY, CREATED_ON, CANCELLED_BY, CANCELLED_ON, CANCEL_REASON`;
 
 const mapCert = (r) => ({
   certId: Number(r.CERT_ID),
   brnch: Number(r.BRNCH),
-  customerCode: r.CUSTOMER_CODE,
   taxKind: r.TAX_KIND,
   certNo: r.CERT_NO,
   validFrom: r.VF,
@@ -306,25 +458,24 @@ const mapCert = (r) => ({
   cancelReason: r.CANCEL_REASON ?? null,
 });
 
-/** BR-TWH-01: a customer's certificates, newest first. */
-export async function listCerts(tx, brnch, customerCode) {
+/** BR-TWH-01: the branch's certificates (all customers), newest first. */
+export async function listCerts(tx, brnch) {
   const rows = await tx.many(
-    `SELECT ${CERT_COLS} FROM CUSTOMER_TAX_CERT WHERE BRNCH = :b AND CUSTOMER_CODE = :c
-      ORDER BY VALID_FROM DESC, CERT_ID DESC`,
-    { b: brnch, c: customerCode },
+    `SELECT ${CERT_COLS} FROM TAX_EXEMPT_CERT WHERE BRNCH = :b ORDER BY VALID_FROM DESC, CERT_ID DESC`,
+    { b: brnch },
   );
   return rows.map(mapCert);
 }
 
 /** BR-TWH-01: certificates in effect on a date → { IT, ST } (null = none). */
-export async function certsOn(tx, brnch, customerCode, date) {
-  const certs = await listCerts(tx, brnch, customerCode);
+export async function certsOn(tx, brnch, date) {
+  const certs = await listCerts(tx, brnch);
   return { IT: certInEffect(certs, 'IT', date), ST: certInEffect(certs, 'ST', date) };
 }
 
 async function getCert(tx, certId, { forUpdate = false } = {}) {
   const r = await tx.one(
-    `SELECT ${CERT_COLS} FROM CUSTOMER_TAX_CERT WHERE CERT_ID = :id${forUpdate ? ' FOR UPDATE' : ''}`,
+    `SELECT ${CERT_COLS} FROM TAX_EXEMPT_CERT WHERE CERT_ID = :id${forUpdate ? ' FOR UPDATE' : ''}`,
     { id: certId },
   );
   if (!r) throw Errors.notFound(`Tax certificate ${certId}`);
@@ -333,13 +484,13 @@ async function getCert(tx, certId, { forUpdate = false } = {}) {
 export { getCert };
 
 /** BR-TWH-01: add a certificate; two active certificates of one kind may not overlap. */
-export async function createCert(tx, actor, brnch, customerCode, body) {
-  const c = await tx.one(
-    'SELECT CUSTOMER_CODE FROM CUSTOMER_INFO WHERE BRNCH = :b AND CUSTOMER_CODE = :c FOR UPDATE',
-    { b: brnch, c: customerCode },
+export async function createCert(tx, actor, brnch, body) {
+  // serialise adds per branch and kind (the overlap check below reads them)
+  await tx.many(
+    `SELECT CERT_ID FROM TAX_EXEMPT_CERT WHERE BRNCH = :b AND TAX_KIND = :k AND STATUS = 'ACTIVE' FOR UPDATE`,
+    { b: brnch, k: body.taxKind },
   );
-  if (!c) throw Errors.notFound(`Customer ${customerCode}`);
-  const clash = (await listCerts(tx, brnch, customerCode)).find(
+  const clash = (await listCerts(tx, brnch)).find(
     (x) =>
       x.status === 'ACTIVE' &&
       x.taxKind === body.taxKind &&
@@ -351,16 +502,15 @@ export async function createCert(tx, actor, brnch, customerCode, body) {
       'BR-TWH-01',
       `Certificate ${clash.certNo} (${clash.validFrom} to ${clash.validTo}) already covers part of this period`,
     );
-  const id = await tx.nextId('SEQ_CUSTOMER_TAX_CERT');
+  const id = await tx.nextId('SEQ_TAX_EXEMPT_CERT');
   await tx.exec(
-    `INSERT INTO CUSTOMER_TAX_CERT (CERT_ID, BRNCH, CUSTOMER_CODE, TAX_KIND, CERT_NO, VALID_FROM,
-       VALID_TO, REMARKS, STATUS, ROW_VER, CREATED_BY, CREATED_ON)
-     VALUES (:id, :b, :c, :k, :no, TO_DATE(:vf, 'YYYY-MM-DD'), TO_DATE(:vt, 'YYYY-MM-DD'), :rem,
+    `INSERT INTO TAX_EXEMPT_CERT (CERT_ID, BRNCH, TAX_KIND, CERT_NO, VALID_FROM, VALID_TO, REMARKS,
+       STATUS, ROW_VER, CREATED_BY, CREATED_ON)
+     VALUES (:id, :b, :k, :no, TO_DATE(:vf, 'YYYY-MM-DD'), TO_DATE(:vt, 'YYYY-MM-DD'), :rem,
        'ACTIVE', 1, :u, :now)`,
     {
       id,
       b: brnch,
-      c: customerCode,
       k: body.taxKind,
       no: body.certNo,
       vf: body.validFrom,
@@ -371,11 +521,11 @@ export async function createCert(tx, actor, brnch, customerCode, body) {
     },
   );
   await recordAudit(tx, actor.audit, {
-    entity: 'CUSTOMER_TAX_CERT',
+    entity: 'TAX_EXEMPT_CERT',
     key: String(id),
     action: 'CREATE',
     brnch,
-    newValues: { customerCode, ...body },
+    newValues: body,
   });
   return getCert(tx, id);
 }
@@ -386,12 +536,12 @@ export async function cancelCert(tx, actor, certId, reason) {
   if (cert.status !== 'ACTIVE')
     throw Errors.invalidState(`Certificate ${cert.certNo} is ${cert.status}`);
   await tx.exec(
-    `UPDATE CUSTOMER_TAX_CERT SET STATUS = 'CANCELLED', CANCELLED_BY = :u, CANCELLED_ON = :now,
+    `UPDATE TAX_EXEMPT_CERT SET STATUS = 'CANCELLED', CANCELLED_BY = :u, CANCELLED_ON = :now,
        CANCEL_REASON = :r, ROW_VER = ROW_VER + 1 WHERE CERT_ID = :id`,
     { u: actor.usrid, now: actor.now, r: reason, id: certId },
   );
   await recordAudit(tx, actor.audit, {
-    entity: 'CUSTOMER_TAX_CERT',
+    entity: 'TAX_EXEMPT_CERT',
     key: String(certId),
     action: 'CANCEL',
     brnch: cert.brnch,

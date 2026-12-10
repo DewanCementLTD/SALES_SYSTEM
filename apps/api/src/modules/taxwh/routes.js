@@ -1,15 +1,17 @@
-// /api/v1/tax-withheld (TASKS P4-05): tax withheld by customers and the challans received
-// (BR-TWH-04). note.view / note.create until a tax-withheld permission is agreed (see service.js).
-// /customers/{brnch}/{code}/tax-certs: the customer's tax certificates (BR-TWH-01).
+// /api/v1/tax-withheld (TASKS P4-05): tax withheld by customers on their BRVs (register, not the
+// ledger) and where each BRV's challan stands (BR-TWH-05). /tax-challans: the income tax / sales
+// tax forms — a challan against BRV entries posts a withholding-tax credit note (BR-TWH-04).
+// /tax-certs: DCL's own certificates, covering all customers (BR-TWH-01). note.view / note.create
+// until a tax-withheld permission is agreed (see service.js).
 import {
   P,
   businessDate,
   zBrnch,
-  zCustomerTaxCert,
   zIsoDate,
   zPageQuery,
   zReason,
-  zTaxCertificate,
+  zTaxChallan,
+  zTaxExemptCert,
   zTaxWithheldCreate,
 } from '@dcl/shared';
 import { z } from 'zod';
@@ -35,6 +37,34 @@ const zEntry = z.object({
   createdBy: z.string(),
   createdOn: z.date(),
   reversedBy: z.number().nullable(),
+  challanStatus: z.enum(['PENDING', 'PARTIAL', 'RECEIVED', 'REVERSED']),
+});
+const zKind = z.enum(['IT', 'ST']);
+const zChallanRow = z.object({
+  brnch: z.number(),
+  taxKind: zKind,
+  challanNo: z.string(),
+  challanDate: z.string(),
+  customerCode: z.string(),
+  customerName: zN,
+  brvs: z.number(),
+  amount: z.string(),
+  noteSrlNo: zN,
+  remarks: zN,
+  createdBy: z.string(),
+  createdOn: z.date(),
+});
+const zChallanOne = zChallanRow.extend({
+  lines: z.array(
+    z.object({
+      twId: z.number(),
+      docType: zN,
+      docNo: zN,
+      date: z.string(),
+      withheld: z.string(),
+      amount: z.string(),
+    }),
+  ),
 });
 const zId = z.object({ twId: z.coerce.number().int().positive() });
 const zChallan = z.object({
@@ -50,7 +80,6 @@ const zChallan = z.object({
 const zCert = z.object({
   certId: z.number(),
   brnch: z.number(),
-  customerCode: z.string(),
   taxKind: z.enum(['IT', 'ST']),
   certNo: z.string(),
   validFrom: z.string(),
@@ -64,7 +93,6 @@ const zCert = z.object({
   cancelledOn: z.date().nullable(),
   cancelReason: zN,
 });
-const zCustParams = z.object({ brnch: zBrnch, code: z.string().min(1).max(11) });
 
 /** @param {import('fastify').FastifyInstance} app */
 export default async function taxWithheldRoutes(app) {
@@ -85,6 +113,7 @@ export default async function taxWithheldRoutes(app) {
           brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
           customer: z.string().max(11).optional(),
           kind: z.enum(['IT', 'ST']).optional(),
+          status: z.enum(['PENDING', 'PARTIAL', 'RECEIVED', 'OPEN']).optional(),
           from: zIsoDate.optional(),
           to: zIsoDate.optional(),
         }),
@@ -140,6 +169,40 @@ export default async function taxWithheldRoutes(app) {
       items: await app.db.read(
         (tx) => svc.summary(tx, { brnch: request.session.brnch, asOf: request.query.asOf }),
         request.txOpts('taxwh.summary'),
+      ),
+    }),
+  );
+
+  app.get(
+    '/tax-withheld/challan-summary',
+    {
+      config: { permission: P.note.view },
+      schema: {
+        tags,
+        summary:
+          'BR-TWH-05: per tax kind (my branch), how many BRVs have their tax challan and how many not',
+        querystring: z.object({ from: zIsoDate.optional(), to: zIsoDate.optional() }),
+        response: {
+          200: z.object({
+            items: z.array(
+              z.object({
+                taxKind: zKind,
+                received: z.number(),
+                partial: z.number(),
+                pending: z.number(),
+                withheld: z.string(),
+                challans: z.string(),
+                outstanding: z.string(),
+              }),
+            ),
+          }),
+        },
+      },
+    },
+    async (request) => ({
+      items: await app.db.read(
+        (tx) => svc.challanSummary(tx, { brnch: request.session.brnch, ...request.query }),
+        request.txOpts('taxwh.chsummary'),
       ),
     }),
   );
@@ -205,28 +268,102 @@ export default async function taxWithheldRoutes(app) {
     );
 
   onEntry(
-    'certificate',
-    zTaxCertificate,
-    'Record a tax challan received against the entry (total never above the amount withheld); writes a DRAFT withholding-tax credit note (NOTE_TYPE_WHT, BR-TWH-04)',
-    (tx, a, id, b) => svc.addCertificate(tx, a, id, b),
-    zEntry.extend({ noteSrlNo: z.string() }),
-  );
-  onEntry(
     'reverse',
     z.object({ reason: zReason }),
-    'Cancel a wrong entry with a reversing entry (no certificate on it yet) → the reversing entry',
+    'Cancel a wrong entry with a reversing entry (no challan on it yet) → the reversing entry',
     (tx, a, id, b) => svc.reverse(tx, a, id, b.reason),
   );
 
-  // ------------------------------------------------ customer tax certificates (BR-TWH-01)
+  // ------------------------------------- tax challans: income tax / sales tax forms (BR-TWH-04)
   app.get(
-    '/customers/:brnch/:code/tax-certs',
+    '/tax-challans',
     {
-      config: { permission: P.customer.view },
+      config: { permission: P.note.view },
       schema: {
         tags,
-        summary: 'Tax certificates of a customer (newest first) and those in effect today',
-        params: zCustParams,
+        summary: 'Tax challans recorded in my branches, newest first',
+        querystring: zPageQuery.extend({
+          brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
+          kind: zKind.optional(),
+          customer: z.string().max(11).optional(),
+        }),
+        response: {
+          200: z.object({
+            items: z.array(zChallanRow),
+            page: z.number(),
+            pageSize: z.number(),
+            total: z.number(),
+          }),
+        },
+      },
+    },
+    async (request) => {
+      const { brnch, ...rest } = request.query;
+      const branches = resolveListBranches(
+        {
+          brnch: request.session.brnch,
+          allowedBranches: await request.authz.branchesWith(P.note.view),
+        },
+        brnch,
+      );
+      return app.db.read(
+        (tx) => svc.listChallans(tx, { branches, ...rest }),
+        request.txOpts('taxch.list'),
+      );
+    },
+  );
+
+  app.get(
+    '/tax-challans/:brnch/:kind/:challanNo',
+    {
+      config: { permission: P.note.view },
+      schema: {
+        tags,
+        summary: 'One challan with the BRV entries it covers',
+        params: z.object({ brnch: zBrnch, kind: zKind, challanNo: z.string().min(1).max(60) }),
+        response: { 200: zChallanOne },
+      },
+    },
+    async (request) => {
+      const { brnch, kind, challanNo } = request.params;
+      return app.db.read(
+        (tx) => svc.getChallan(tx, brnch, kind, challanNo),
+        request.txOpts('taxch.get'),
+      );
+    },
+  );
+
+  app.post(
+    '/tax-challans',
+    {
+      config: { permission: P.note.create },
+      schema: {
+        tags,
+        summary:
+          'Income tax / sales tax form: record a challan against BRV entries of a customer (my branch); posts one withholding-tax credit note (NOTE_TYPE_WHT) to the ledgers at once',
+        body: zTaxChallan,
+        response: { 201: zChallanOne.extend({ noteStatus: z.string() }) },
+      },
+    },
+    async (request, reply) => {
+      const ch = await app.db.withTx(
+        (tx) => svc.recordChallan(tx, actor(request), request.session.brnch, request.body),
+        request.txOpts('taxch.create'),
+      );
+      return reply.status(201).send(ch);
+    },
+  );
+
+  // ---------------------------- DCL tax (exemption) certificates, all customers (BR-TWH-01)
+  app.get(
+    '/tax-certs/:brnch',
+    {
+      config: { permission: P.brv.view },
+      schema: {
+        tags,
+        summary: "DCL's tax certificates of a branch (newest first) and those in effect on a date",
+        params: z.object({ brnch: zBrnch }),
+        querystring: z.object({ date: zIsoDate.optional() }),
         response: {
           200: z.object({
             items: z.array(zCert),
@@ -236,33 +373,33 @@ export default async function taxWithheldRoutes(app) {
       },
     },
     async (request) => {
-      const { brnch, code } = request.params;
-      return app.db.read(async (tx) => {
-        const today = businessDate(app.clock.now());
-        return {
-          items: await svc.listCerts(tx, brnch, code),
-          inEffect: await svc.certsOn(tx, brnch, code, today),
-        };
-      }, request.txOpts('taxcert.list'));
+      const { brnch } = request.params;
+      const date = request.query.date ?? businessDate(app.clock.now());
+      return app.db.read(
+        async (tx) => ({
+          items: await svc.listCerts(tx, brnch),
+          inEffect: await svc.certsOn(tx, brnch, date),
+        }),
+        request.txOpts('taxcert.list'),
+      );
     },
   );
 
   app.post(
-    '/customers/:brnch/:code/tax-certs',
+    '/tax-certs/:brnch',
     {
-      config: { permission: P.customer.update },
+      config: { permission: P.note.create },
       schema: {
         tags,
-        summary: 'Add a tax certificate (periods of one kind may not overlap)',
-        params: zCustParams,
-        body: zCustomerTaxCert,
+        summary: 'Add a DCL tax certificate (periods of one kind may not overlap)',
+        params: z.object({ brnch: zBrnch }),
+        body: zTaxExemptCert,
         response: { 201: zCert },
       },
     },
     async (request, reply) => {
-      const { brnch, code } = request.params;
       const c = await app.db.withTx(
-        (tx) => svc.createCert(tx, actor(request), brnch, code, request.body),
+        (tx) => svc.createCert(tx, actor(request), request.params.brnch, request.body),
         request.txOpts('taxcert.create'),
       );
       return reply.status(201).send(c);
@@ -272,7 +409,7 @@ export default async function taxWithheldRoutes(app) {
   app.post(
     '/tax-certs/:certId/cancel',
     {
-      config: { permission: P.customer.update },
+      config: { permission: P.note.create },
       schema: {
         tags,
         summary: 'Cancel a wrong tax certificate (never deleted)',
@@ -284,7 +421,7 @@ export default async function taxWithheldRoutes(app) {
     async (request) =>
       app.db.withTx(async (tx) => {
         const c = await svc.getCert(tx, request.params.certId);
-        if (!(await request.authz.permissions(c.brnch)).has(P.customer.update))
+        if (!(await request.authz.permissions(c.brnch)).has(P.note.create))
           throw Errors.notFound(`Tax certificate ${request.params.certId}`);
         return svc.cancelCert(tx, actor(request), c.certId, request.body.reason);
       }, request.txOpts('taxcert.cancel')),

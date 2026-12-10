@@ -77,8 +77,8 @@ async function checkRefs(tx, brnch, b) {
   if (!dep || dep.ACTIVE === 'N')
     problems.push({ path: 'depositAccount', message: 'Unknown or inactive company account' });
   if (problems.length) throw Errors.validation('The BRV refers to unknown data', problems);
-  // BR-TWH-01: with a certificate in effect the customer pays in full (no tax kept back)
-  const certs = await taxwh.certsOn(tx, brnch, b.customerCode, b.brvDate);
+  // BR-TWH-01: with DCL's certificate in effect customers pay in full (no tax kept back)
+  const certs = await taxwh.certsOn(tx, brnch, b.brvDate);
   for (const [field, kind, label] of [
     ['tax', 'IT', 'income tax'],
     ['salesTax', 'ST', 'sales tax'],
@@ -86,7 +86,7 @@ async function checkRefs(tx, brnch, b) {
     if (certs[kind] && b[field] && dec(b[field]).gt(0))
       throw Errors.rule(
         'BR-TWH-01',
-        `Customer ${b.customerCode} has ${label} certificate ${certs[kind].certNo} in effect (${certs[kind].validFrom} to ${certs[kind].validTo}): no ${label} can be withheld`,
+        `DCL ${label} certificate ${certs[kind].certNo} is in effect (${certs[kind].validFrom} to ${certs[kind].validTo}): no ${label} can be withheld`,
         { path: field },
       );
   }
