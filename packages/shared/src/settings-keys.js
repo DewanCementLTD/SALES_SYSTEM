@@ -287,6 +287,15 @@ const DEFS = [
     perBranch: true,
   },
   {
+    key: 'NOTE_TYPE_COLLECTION_INC',
+    def: '011',
+    type: 'STRING',
+    rule: 'BR-INC-04',
+    descr:
+      'Credit note type of a collection (deal) incentive run (Karachi 011 SP INCENTIVES; Hattar has no 011: 008 by migration 026, to confirm)',
+    perBranch: true,
+  },
+  {
     key: 'NOTE_TYPE_WHT',
     def: '009',
     type: 'STRING',

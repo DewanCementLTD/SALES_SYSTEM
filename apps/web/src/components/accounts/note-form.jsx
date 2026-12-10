@@ -58,7 +58,18 @@ export function NoteForm() {
     queryFn: () => api('/notes/types'),
   });
   const form = useForm({
-    resolver: zodResolver(zNoteCreate),
+    // empty incentive figures are sent as null
+    resolver: (values, ctx, opts) =>
+      zodResolver(zNoteCreate)(
+        {
+          ...values,
+          collectionAmount: values.collectionAmount || null,
+          incentiveQty: values.incentiveQty || null,
+          targetQty: values.targetQty || null,
+        },
+        ctx,
+        opts,
+      ),
     defaultValues: {
       kind: 'C',
       noteType: '',
@@ -66,6 +77,9 @@ export function NoteForm() {
       date: businessDate(new Date()),
       remarks: '',
       invoiceId: null,
+      collectionAmount: '',
+      incentiveQty: '',
+      targetQty: '',
       lines: [blankLine],
     },
   });
@@ -95,6 +109,9 @@ export function NoteForm() {
           ...v,
           remarks: v.remarks || null,
           invoiceId: isReturn ? v.invoiceId : null,
+          collectionAmount: v.collectionAmount || null,
+          incentiveQty: v.incentiveQty || null,
+          targetQty: v.targetQty || null,
           lines: v.lines.map((l) => ({ ...l, whtPct: l.whtPct || null })),
         },
       });
@@ -208,6 +225,37 @@ export function NoteForm() {
               <Label htmlFor="nt-rem">Remarks</Label>
               <Textarea id="nt-rem" rows={2} maxLength={500} {...register('remarks')} />
             </div>
+            {kind === 'C' && (
+              <fieldset className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-3 md:col-span-2">
+                <legend className="px-1 text-xs font-semibold text-heading">
+                  Incentive figures (for the monthly incentive reports, optional)
+                </legend>
+                {[
+                  [
+                    'collectionAmount',
+                    'Collection (deal) amount',
+                    'Money collected the deal incentive is on',
+                  ],
+                  ['incentiveQty', 'Deal incentive qty (t)', 'Collection ÷ booking rate'],
+                  ['targetQty', 'Target incentive qty (t)', 'Tons the target incentive is on'],
+                ].map(([k, label, hint]) => (
+                  <div key={k} className="space-y-1.5">
+                    <Label htmlFor={`nt-${k}`}>{label}</Label>
+                    <Input
+                      id={`nt-${k}`}
+                      inputMode="decimal"
+                      className="text-right"
+                      {...register(k)}
+                    />
+                    {errs[k] ? (
+                      <p className="text-xs text-danger">{errs[k].message}</p>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">{hint}</p>
+                    )}
+                  </div>
+                ))}
+              </fieldset>
+            )}
           </div>
         </Section>
 

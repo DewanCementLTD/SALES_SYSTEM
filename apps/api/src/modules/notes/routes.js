@@ -48,6 +48,9 @@ const zNoteRow = z.object({
   cancelReason: zN,
   transferCustomer: zN,
   sourceRun: zN,
+  collectionAmount: zN,
+  incentiveQty: zN,
+  targetQty: zN,
 });
 const zNote = zNoteRow.extend({
   lines: z.array(

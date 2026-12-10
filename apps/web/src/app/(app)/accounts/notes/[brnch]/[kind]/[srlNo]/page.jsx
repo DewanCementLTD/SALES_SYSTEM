@@ -120,6 +120,20 @@ export default function NotePage() {
               </tbody>
             </table>
             {n.remarks && <p className="mt-3 text-sm text-muted-foreground">{n.remarks}</p>}
+            {(n.collectionAmount || n.incentiveQty || n.targetQty) && (
+              <dl className="mt-3 grid gap-2 rounded-lg border bg-muted/30 p-3 text-sm sm:grid-cols-3">
+                {[
+                  ['Collection (deal) amount', n.collectionAmount],
+                  ['Deal incentive qty (t)', n.incentiveQty],
+                  ['Target incentive qty (t)', n.targetQty],
+                ].map(([label, v]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="tabular-nums">{v ? fmtPKR(v) : '—'}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
           </Section>
           <Section title="Summary">
             <dl className="space-y-1.5 text-sm">

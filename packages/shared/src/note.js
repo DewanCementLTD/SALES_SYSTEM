@@ -18,6 +18,19 @@ const zLineAmount = z
   .regex(/^\d{1,12}(\.\d{1,2})?$/, 'Amount must be a number with up to 2 decimals')
   .refine((s) => dec(s).gt(0), 'Amount must be more than 0');
 
+const zOptAmount = z
+  .string()
+  .trim()
+  .regex(/^\d{1,14}(\.\d{1,2})?$/, 'Amount must be a number with up to 2 decimals')
+  .nullable()
+  .optional();
+const zOptQty = z
+  .string()
+  .trim()
+  .regex(/^\d{1,10}(\.\d{1,2})?$/, 'Tons must be a number with up to 2 decimals')
+  .nullable()
+  .optional();
+
 const zPct = z
   .string()
   .trim()
@@ -37,6 +50,11 @@ const noteBody = {
   // BR-NOTE-01: a sales-return note names the invoice it returns (INVOICE_ID)
   invoiceId: z.number().int().positive().nullable().optional(),
   lines: z.array(zNoteLine).min(1, 'Add at least one line').max(20),
+  // BR-INC-04/05: incentive figures kept on the note for the monthly incentive reports (legacy
+  // CREDIT_NOTE.COLLECTION_INCENTIVE_AMOUNT / DEAL_INCENTIVE_QUANTITY / TARGET_QUANTITY)
+  collectionAmount: zOptAmount,
+  incentiveQty: zOptQty,
+  targetQty: zOptQty,
 };
 
 /** POST /notes */

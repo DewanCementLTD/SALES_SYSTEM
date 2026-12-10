@@ -44,7 +44,8 @@ const COLS = `n.BRNCH, n.DB_CR_CD, n.SRL_NO, n.NOTE_TYPE, t.DESCRIPTION AS TYPE_
   n.AMOUNT, n.WITHHOLDING_TAX, n.NET_AMOUNT, ${STATUS} AS STATUS, n.ROW_VER,
   NVL(n.CREATED_BY, n.ENTER_BY) AS CREATED_BY, NVL(n.CREATED_ON, n.ENTER_DATE) AS CREATED_ON,
   n.POST_BY, n.POST_DATE, n.APPROVAL_REQ_ID, n.REVERSAL_OF_SRL, n.INVOICE_ID, n.CANCEL_REASON,
-  n.TRANSFER_CUSTOMER, n.SOURCE_RUN,
+  n.TRANSFER_CUSTOMER, n.SOURCE_RUN, n.COLLECTION_INCENTIVE_AMOUNT, n.DEAL_INCENTIVE_QUANTITY,
+  n.TARGET_QUANTITY,
   (SELECT TO_CHAR(i.INVOICE_NO) FROM SALES_INVOICE i WHERE i.INVOICE_ID = n.INVOICE_ID) AS INVOICE_NO,
   (SELECT MIN(r.SRL_NO) FROM CREDIT_NOTE r WHERE r.BRNCH = n.BRNCH AND r.REVERSAL_OF_SRL = n.SRL_NO
      AND r.DB_CR_CD <> n.DB_CR_CD) AS REVERSED_BY_SRL`;
@@ -54,6 +55,7 @@ const FROM = `CREDIT_NOTE n
 
 const money = (v) => dec(v ?? 0).toFixed(2);
 const nOrNull = (v) => (v === null || v === undefined ? null : String(v));
+const positiveOrNull = (v) => (v === null || v === undefined || !dec(v).gt(0) ? null : money(v));
 
 function mapNote(r) {
   const gross = money(r.AMOUNT);
@@ -85,6 +87,10 @@ function mapNote(r) {
     cancelReason: r.CANCEL_REASON ?? null,
     transferCustomer: r.TRANSFER_CUSTOMER ?? null,
     sourceRun: r.SOURCE_RUN ?? null,
+    // BR-INC-04/05: incentive figures for the monthly incentive reports (0 / null = none)
+    collectionAmount: positiveOrNull(r.COLLECTION_INCENTIVE_AMOUNT),
+    incentiveQty: positiveOrNull(r.DEAL_INCENTIVE_QUANTITY),
+    targetQty: positiveOrNull(r.TARGET_QUANTITY),
   };
 }
 
@@ -251,9 +257,10 @@ export async function createNote(tx, actor, brnch, body, extra = {}) {
   await tx.exec(
     `INSERT INTO CREDIT_NOTE (SRL_NO, DB_CR_DATE, CUSTOMER_CODE, DB_CR_CD, NOTE_TYPE, AMOUNT, ENTER_BY,
        ENTER_DATE, REMARKS, POST, WITHHOLDING_TAX, NET_AMOUNT, COMPC, BRNCH, DOC_STATUS, ROW_VER,
-       CREATED_BY, CREATED_ON, INVOICE_ID, REVERSAL_OF_SRL, SOURCE_RUN, TRANSFER_CUSTOMER)
+       CREATED_BY, CREATED_ON, INVOICE_ID, REVERSAL_OF_SRL, SOURCE_RUN, TRANSFER_CUSTOMER,
+       COLLECTION_INCENTIVE_AMOUNT, DEAL_INCENTIVE_QUANTITY, TARGET_QUANTITY)
      VALUES (:n, :d, :c, :k, :t, :gross, :u10, :now, :rem, 'N', :wht, :net, 1, :b, 'DRAFT', 1,
-       :u, :now, :inv, :rev, :run, :trf)`,
+       :u, :now, :inv, :rev, :run, :trf, :cia, :diq, :tq)`,
     {
       n: srlNo,
       d: toDate(body.date),
@@ -272,6 +279,9 @@ export async function createNote(tx, actor, brnch, body, extra = {}) {
       rev: extra.reversalOf ?? null,
       run: extra.sourceRun ?? null,
       trf: extra.transferCustomer ?? null,
+      cia: body.collectionAmount ?? null,
+      diq: body.incentiveQty ?? null,
+      tq: body.targetQty ?? null,
     },
   );
   await writeLines(tx, brnch, body.kind, srlNo, body.noteType, body.lines);
@@ -544,9 +554,10 @@ export async function reverseNote(tx, actor, brnch, kind, srlNo, rowVer, reason)
   await tx.exec(
     `INSERT INTO CREDIT_NOTE (SRL_NO, DB_CR_DATE, CUSTOMER_CODE, DB_CR_CD, NOTE_TYPE, AMOUNT, ENTER_BY,
        ENTER_DATE, REMARKS, POST, POST_BY, POST_DATE, WITHHOLDING_TAX, NET_AMOUNT, COMPC, BRNCH,
-       DOC_STATUS, ROW_VER, CREATED_BY, CREATED_ON, INVOICE_ID, REVERSAL_OF_SRL, TRANSFER_CUSTOMER)
+       DOC_STATUS, ROW_VER, CREATED_BY, CREATED_ON, INVOICE_ID, REVERSAL_OF_SRL, TRANSFER_CUSTOMER,
+       COLLECTION_INCENTIVE_AMOUNT, DEAL_INCENTIVE_QUANTITY, TARGET_QUANTITY)
      VALUES (:n, :d, :c, :k, :t, :gross, :u10, :now, :rem, 'Y', :u10, :now, :wht, :net, 1, :b,
-       'POSTED', 1, :u, :now, :inv, :rev, :trf)`,
+       'POSTED', 1, :u, :now, :inv, :rev, :trf, :cia, :diq, :tq)`,
     {
       n: revNo,
       d: toDate(today),
@@ -564,6 +575,10 @@ export async function reverseNote(tx, actor, brnch, kind, srlNo, rowVer, reason)
       inv: note.invoiceId,
       rev: Number(srlNo),
       trf: note.transferCustomer,
+      // the reversal carries the same incentive figures: reports count it with the opposite sign
+      cia: note.collectionAmount,
+      diq: note.incentiveQty,
+      tq: note.targetQty,
     },
   );
   await writeLines(tx, brnch, other, revNo, note.noteType, lines);

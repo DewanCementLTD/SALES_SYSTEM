@@ -30,6 +30,7 @@ export * from './sync.js';
 export * from './note.js';
 export * from './incentive.js';
 export * from './taxwh.js';
+export * from './collection-incentive.js';
 export * from './target.js';
 export * from './reports.js';
 export * from './share.js';
