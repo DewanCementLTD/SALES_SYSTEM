@@ -13,10 +13,10 @@
 // that tax (TAX = income tax, SALES_TAX = sales tax); verifying the BRV writes the entries here
 // (DOC_TYPE BRV) — the register only, the customer ledger is credited with the amount paid. A
 // bounce reverses the entries without a challan. The customer later e-mails the tax challan; it
-// is recorded on the income tax form / sales tax form against the withheld
-// entry, found by its BRV number (TAX_CHALLAN, dated) and at once posts a withholding-tax credit
-// note (NOTE_TYPE_WHT) to the customer's ledgers — the challan is the evidence, so no NOTE_POST
-// request. The register then shows that BRV's tax as received (BR-TWH-05).
+// is recorded on the income tax form / sales tax form against one or more of the customer's BRV
+// entries (TAX_CHALLAN, dated; no challan number — the BRV identifies it) and at once posts a
+// withholding-tax credit note (NOTE_TYPE_WHT) to the customer's ledgers — the challan is the
+// evidence, so no NOTE_POST request. The register then shows that BRV's tax as received (BR-TWH-05).
 import { TAX_KINDS, businessDate, certInEffect, challanStatus, dec, moneyStr } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
@@ -34,8 +34,6 @@ const COLS = `w.TW_ID, w.BRNCH, w.CUSTOMER_CODE, c.CUSTOMER_NAME, w.TAX_KIND, w.
   (SELECT TO_CHAR(MAX(ch.CHALLAN_DATE), 'YYYY-MM-DD') FROM TAX_CHALLAN ch WHERE ch.TW_ID = w.TW_ID)
     AS RCV_DATE,
   (SELECT MAX(ch.NOTE_SRL) FROM TAX_CHALLAN ch WHERE ch.TW_ID = w.TW_ID) AS RCV_NOTE`;
-const NOT_REVERSED = `NOT EXISTS (SELECT 1 FROM TAX_WITHHELD r WHERE r.BRNCH = w.BRNCH
-  AND r.DOC_TYPE = 'REV' AND r.DOC_NO = TO_CHAR(w.TW_ID))`;
 const FROM = `TAX_WITHHELD w
   LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = w.BRNCH AND c.CUSTOMER_CODE = w.CUSTOMER_CODE`;
 
@@ -200,36 +198,39 @@ export async function create(tx, actor, brnch, body) {
 }
 
 /**
- * BR-TWH-04: the income tax / sales tax form — the tax the customer kept back on a BRV has come
- * (challan e-mailed): found by the BRV number, the amount never above what is outstanding. Writes
- * a TAX_CHALLAN row (CHALLAN_NO = the BRV number) and posts a withholding-tax credit note
- * (NOTE_TYPE_WHT) to the customer's ledgers at once; the entry then shows the tax as received.
+ * BR-TWH-04: the income tax / sales tax form — the customer e-mailed the challan for the tax it
+ * kept back on one or more of its BRVs (open entries of that kind, each amount never above what is
+ * outstanding). Writes one TAX_CHALLAN row per BRV (CHALLAN_NO = the BRV number) and posts one
+ * withholding-tax credit note (NOTE_TYPE_WHT, a line per BRV) to the customer's ledgers at once;
+ * the entries then show the tax as received.
  */
 export async function recordReceived(tx, actor, brnch, body) {
-  const { taxKind, brvNo, receivedDate, amount, remarks } = body;
+  const { taxKind, customerCode, receivedDate, remarks, lines } = body;
   const label = TAX_KINDS[taxKind];
   if (receivedDate > businessDate(actor.now))
     throw Errors.rule('BR-DQ-01', 'The date cannot be in the future', { path: 'receivedDate' });
-  const hit = await tx.one(
-    `SELECT MIN(CASE WHEN w.CERT_RECEIVED < w.AMOUNT THEN w.TW_ID END) AS OPEN_ID, MIN(w.TW_ID) AS ID
-       FROM TAX_WITHHELD w
-      WHERE w.BRNCH = :b AND w.DOC_TYPE = 'BRV' AND w.DOC_NO = :n AND w.TAX_KIND = :k
-        AND w.AMOUNT > 0 AND ${NOT_REVERSED}`,
-    { b: brnch, n: brvNo, k: taxKind },
-  );
-  if (!hit?.ID) throw Errors.notFound(`${label} withheld on BRV ${brvNo}`);
-  const e = await getOne(tx, Number(hit.OPEN_ID ?? hit.ID), { forUpdate: true });
-  if (dec(e.outstanding).lte(0))
-    throw Errors.rule('BR-TWH-04', `${label} on BRV ${brvNo} is already received`, {
-      path: 'brvNo',
-    });
-  if (dec(amount).gt(dec(e.outstanding)))
-    throw Errors.rule(
-      'BR-TWH-04',
-      `More than the ${label.toLowerCase()} outstanding on BRV ${brvNo} (${e.outstanding})`,
-      { path: 'amount' },
-    );
+  const entries = [];
+  for (const [i, l] of lines.entries()) {
+    const e = await getOne(tx, l.twId, { forUpdate: true });
+    const bad = (msg) => Errors.validation(msg, [{ path: `lines.${i}.twId`, message: msg }]);
+    if (e.brnch !== brnch || e.customerCode !== customerCode)
+      throw bad(`Entry ${l.twId} is not a ${customerCode} entry of this branch`);
+    if (e.taxKind !== taxKind) throw bad(`Entry ${l.twId} is not ${label}`);
+    if (e.challanStatus === 'REVERSED') throw bad(`Entry ${l.twId} was reversed`);
+    const doc = [e.docType, e.docNo].filter(Boolean).join(' ') || `entry ${e.twId}`;
+    if (dec(l.amount).gt(dec(e.outstanding)))
+      throw Errors.rule(
+        'BR-TWH-04',
+        dec(e.outstanding).lte(0)
+          ? `${label} on ${doc} is already received`
+          : `More than the ${label.toLowerCase()} outstanding on ${doc} (${e.outstanding})`,
+        { path: `lines.${i}.amount` },
+      );
+    entries.push({ e, doc, amount: l.amount });
+  }
+  // BR-TWH-04: the challan credits the customer → withholding-tax credit note, posted at once
   const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_WHT')) ?? '009';
+  const docs = entries.map((x) => x.doc).join(', ');
   const created = await createNote(
     tx,
     actor,
@@ -238,50 +239,59 @@ export async function recordReceived(tx, actor, brnch, body) {
       kind: 'C',
       noteType,
       date: receivedDate,
-      customerCode: e.customerCode,
-      remarks: `${label} withheld on BRV ${brvNo} received${remarks ? ` — ${remarks}` : ''}`.slice(
-        0,
-        500,
-      ),
-      lines: [{ particular: `${taxKind} withheld BRV ${brvNo}`.slice(0, 60), amount }],
+      customerCode,
+      remarks: `${label} withheld received: ${docs}${remarks ? ` — ${remarks}` : ''}`.slice(0, 500),
+      lines: entries.map(({ doc, amount }) => ({
+        particular: `${taxKind} withheld ${doc}`.slice(0, 60),
+        amount,
+      })),
     },
-    { sourceRun: `TWH ${e.twId}` },
+    { sourceRun: `TWH ${taxKind} ${entries[0].e.twId}`.slice(0, 30) },
   );
   const note = await postAtOnce(tx, actor, brnch, 'C', created.srlNo);
-  const next = moneyStr(dec(e.certReceived).plus(dec(amount)));
-  await tx.exec('UPDATE TAX_WITHHELD SET CERT_RECEIVED = :v WHERE TW_ID = :id', {
-    v: next,
-    id: e.twId,
-  });
-  await tx.exec(
-    `INSERT INTO TAX_CHALLAN (CH_ID, BRNCH, TW_ID, CHALLAN_NO, CHALLAN_DATE, AMOUNT, NOTE_SRL,
-       REMARKS, CREATED_BY, CREATED_ON, TAX_KIND, CUSTOMER_CODE)
-     VALUES (:id, :b, :tw, :no, TO_DATE(:d, 'YYYY-MM-DD'), :amt, :n, :rem, :u, :now, :k, :c)`,
-    {
-      id: await tx.nextId('SEQ_TAX_CHALLAN'),
-      b: brnch,
-      tw: e.twId,
-      no: brvNo,
-      d: receivedDate,
-      amt: amount,
-      n: Number(note.srlNo),
-      rem: remarks ?? null,
-      u: actor.usrid,
-      now: actor.now,
-      k: taxKind,
-      c: e.customerCode,
-    },
-  );
-  await recordAudit(tx, actor.audit, {
-    entity: ENTITY,
-    key: String(e.twId),
-    action: 'RECEIVED',
-    brnch,
-    reason: remarks ?? null,
-    oldValues: { certReceived: e.certReceived },
-    newValues: { certReceived: next, added: amount, receivedDate, noteSrlNo: note.srlNo },
-  });
-  return { ...(await getOne(tx, e.twId)), noteStatus: note.status };
+  for (const { e, amount } of entries) {
+    const next = moneyStr(dec(e.certReceived).plus(dec(amount)));
+    await tx.exec('UPDATE TAX_WITHHELD SET CERT_RECEIVED = :v WHERE TW_ID = :id', {
+      v: next,
+      id: e.twId,
+    });
+    await tx.exec(
+      `INSERT INTO TAX_CHALLAN (CH_ID, BRNCH, TW_ID, CHALLAN_NO, CHALLAN_DATE, AMOUNT, NOTE_SRL,
+         REMARKS, CREATED_BY, CREATED_ON, TAX_KIND, CUSTOMER_CODE)
+       VALUES (:id, :b, :tw, :no, TO_DATE(:d, 'YYYY-MM-DD'), :amt, :n, :rem, :u, :now, :k, :c)`,
+      {
+        id: await tx.nextId('SEQ_TAX_CHALLAN'),
+        b: brnch,
+        tw: e.twId,
+        no: e.docNo ?? String(e.twId),
+        d: receivedDate,
+        amt: amount,
+        n: Number(note.srlNo),
+        rem: remarks ?? null,
+        u: actor.usrid,
+        now: actor.now,
+        k: taxKind,
+        c: customerCode,
+      },
+    );
+    await recordAudit(tx, actor.audit, {
+      entity: ENTITY,
+      key: String(e.twId),
+      action: 'RECEIVED',
+      brnch,
+      reason: remarks ?? null,
+      oldValues: { certReceived: e.certReceived },
+      newValues: { certReceived: next, added: amount, receivedDate, noteSrlNo: note.srlNo },
+    });
+  }
+  const after = [];
+  for (const { e } of entries) after.push(await getOne(tx, e.twId));
+  return {
+    noteSrlNo: note.srlNo,
+    noteStatus: note.status,
+    total: moneyStr(entries.reduce((a, x) => a.plus(dec(x.amount)), dec(0))),
+    entries: after,
+  };
 }
 
 /**

@@ -262,9 +262,16 @@ export default async function taxWithheldRoutes(app) {
       schema: {
         tags,
         summary:
-          'Income tax / sales tax form: the tax kept back on a BRV (my branch) has come — posts a withholding-tax credit note (NOTE_TYPE_WHT) to the ledgers at once → the entry, now received',
+          'Income tax / sales tax form: the tax a customer kept back on its BRVs (my branch) has come — posts one withholding-tax credit note (NOTE_TYPE_WHT) to the ledgers at once → the entries, now received',
         body: zTaxReceived,
-        response: { 201: zEntry.extend({ noteStatus: z.string() }) },
+        response: {
+          201: z.object({
+            noteSrlNo: z.string(),
+            noteStatus: z.string(),
+            total: z.string(),
+            entries: z.array(zEntry),
+          }),
+        },
       },
     },
     async (request, reply) => {

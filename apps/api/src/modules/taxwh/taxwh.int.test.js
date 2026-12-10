@@ -60,43 +60,39 @@ describe('tax withheld (P4-05)', () => {
           )
         ).CR ?? 0,
       );
-    const form = { taxKind: 'IT', brvNo: '997002357', receivedDate: '2026-11-24', amount: '10000' };
-    r = await fin.post('/api/v1/tax-withheld/received', { ...form, receivedDate: '2026-11-26' });
+    const form = {
+      taxKind: 'IT',
+      customerCode: '912-351',
+      receivedDate: '2026-11-24',
+      lines: [
+        { twId: e.twId, amount: '10000' },
+        { twId: e2.twId, amount: '3000' },
+      ],
+    };
+    const url = '/api/v1/tax-withheld/received';
+    r = await fin.post(url, { ...form, receivedDate: '2026-11-26' });
     expect(r.json().ruleId).toBe('BR-DQ-01'); // future date
-    r = await fin.post('/api/v1/tax-withheld/received', { ...form, amount: '12500.01' });
+    r = await fin.post(url, { ...form, lines: [{ twId: e2.twId, amount: '3000.01' }] });
     expect(r.json().ruleId).toBe('BR-TWH-04'); // above what is outstanding
-    r = await fin.post('/api/v1/tax-withheld/received', { ...form, taxKind: 'ST' });
-    expect(r.statusCode).toBe(404); // no sales tax kept back on that BRV
-    r = await fin.post('/api/v1/tax-withheld/received', form);
+    r = await fin.post(url, { ...form, taxKind: 'ST' });
+    expect(r.statusCode).toBe(400); // the entries are income tax
+    r = await fin.post(url, form);
     expect(r.statusCode, r.body).toBe(201);
-    expect(r.json()).toMatchObject({
-      twId: e.twId,
-      certReceived: '10000.00',
-      outstanding: '2500.00',
-      challanStatus: 'PARTIAL',
-      receivedOn: '2026-11-24',
-      noteStatus: 'POSTED',
-    });
+    expect(r.json()).toMatchObject({ total: '13000.00', noteStatus: 'POSTED' });
+    expect(r.json().entries.map((x) => [x.twId, x.challanStatus, x.receivedOn])).toEqual([
+      [e.twId, 'PARTIAL', '2026-11-24'],
+      [e2.twId, 'RECEIVED', '2026-11-24'],
+    ]);
     const noteNo = r.json().noteSrlNo;
-    // the customer is credited at once: a posted withholding-tax credit note (009)
+    // the customer is credited at once: one posted withholding-tax credit note (009)
     expect((await fin.get(`/api/v1/notes/1/C/${noteNo}`)).json()).toMatchObject({
       noteType: '009',
       status: 'POSTED',
       customerCode: '912-351',
-      net: '10000.00',
+      net: '13000.00',
     });
-    expect(await ledgerCr(noteNo)).toBe(10000);
-    r = await fin.post('/api/v1/tax-withheld/received', {
-      ...form,
-      brvNo: '997002358',
-      amount: '3000',
-    });
-    expect(r.json().challanStatus).toBe('RECEIVED');
-    r = await fin.post('/api/v1/tax-withheld/received', {
-      ...form,
-      brvNo: '997002358',
-      amount: '1',
-    });
+    expect(await ledgerCr(noteNo)).toBe(13000);
+    r = await fin.post(url, { ...form, lines: [{ twId: e2.twId, amount: '1' }] });
     expect(r.json().ruleId).toBe('BR-TWH-04'); // already received
     const byBrv = (await fin.get('/api/v1/tax-withheld?brv=997002357')).json().items;
     expect(byBrv.map((x) => [x.challanStatus, x.noteSrlNo])).toEqual([['PARTIAL', noteNo]]);
@@ -145,10 +141,9 @@ describe('tax withheld (P4-05)', () => {
     const isb = await as({ 2: ['FINANCE'] }, 2);
     r = await isb.post('/api/v1/tax-withheld/received', {
       ...form,
-      brvNo: '997002357',
-      amount: '1',
+      lines: [{ twId: e.twId, amount: '1' }],
     });
-    expect(r.statusCode).toBe(404); // a Karachi BRV is not found from Hattar
+    expect(r.statusCode).toBe(400); // a Karachi BRV cannot be received from Hattar
     expect((await isb.get('/api/v1/tax-withheld')).json().items.every((x) => x.brnch === 2)).toBe(
       true,
     );

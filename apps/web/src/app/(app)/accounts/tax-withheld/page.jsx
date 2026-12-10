@@ -3,7 +3,7 @@
 // Accounts › Tax withheld (TASKS P4-05, R12 block 7, BR-TWH-02/04/05): income / sales tax customers
 // kept back on their BRVs (written at verification — a register, not the ledger), and for each BRV
 // whether its tax challan has come: received / part received / pending, with counts per tax. The
-// income tax / sales tax form (by BRV number) marks an entry received and credits the ledger. A wrong
+// income tax / sales tax form (customer, BRVs ticked) marks entries received and credits the ledger. A wrong
 // entry is cancelled by a reversing entry (no challan on it).
 import { TAX_KINDS, businessDate, zTaxWithheldCreate } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -285,7 +285,7 @@ export default function TaxWithheldPage() {
             {Number(e.outstanding) > 0 && (
               <Button size="sm" variant="ghost" asChild>
                 <Link
-                  href={`/accounts/tax-form?kind=${e.taxKind}${e.docType === 'BRV' ? `&brv=${e.docNo}` : ''}`}
+                  href={`/accounts/tax-form${qs({ kind: e.taxKind, customer: e.customerCode, tw: e.twId })}`}
                   aria-label={`${TAX_KINDS[e.taxKind]} form for ${e.docType ?? ''} ${e.docNo ?? e.twId}`}
                 >
                   <FileCheck2 className="size-4" />

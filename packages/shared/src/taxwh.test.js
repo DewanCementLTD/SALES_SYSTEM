@@ -46,12 +46,18 @@ describe('tax withholding (BR-TWH)', () => {
     expect(taxAllowance([{ amount: '1000', tax: '10', linked: '5000' }])).toBe('10.00');
   });
 
-  it('BR-TWH-04: the tax form needs the BRV number, the date and an amount', () => {
-    const base = { taxKind: 'IT', brvNo: '227002357', receivedDate: '2026-12-10', amount: '200' };
-    expect(zTaxReceived.safeParse(base).success).toBe(true);
-    expect(zTaxReceived.safeParse({ ...base, brvNo: 'CPR-1' }).success).toBe(false);
-    expect(zTaxReceived.safeParse({ ...base, amount: '0' }).success).toBe(false);
-    expect(zTaxReceived.safeParse({ ...base, receivedDate: '' }).success).toBe(false);
+  it('BR-TWH-04: the tax form needs the customer, the date and at least one BRV, each once', () => {
+    const base = { taxKind: 'IT', customerCode: '912-351', receivedDate: '2026-12-10' };
+    const one = { twId: 1, amount: '200' };
+    expect(zTaxReceived.safeParse({ ...base, lines: [one] }).success).toBe(true);
+    expect(zTaxReceived.safeParse({ ...base, lines: [] }).success).toBe(false);
+    expect(
+      zTaxReceived.safeParse({ ...base, lines: [one, { twId: 1, amount: '5' }] }).success,
+    ).toBe(false);
+    expect(zTaxReceived.safeParse({ ...base, lines: [{ twId: 2, amount: '0' }] }).success).toBe(
+      false,
+    );
+    expect(zTaxReceived.safeParse({ ...base, customerCode: '', lines: [one] }).success).toBe(false);
   });
 
   it('BR-TWH-05: a BRV tax is pending until a challan, partial, then received', () => {

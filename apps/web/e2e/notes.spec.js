@@ -113,7 +113,7 @@ test('P4-03: incentive scheme → preview (no invoices in the sandbox period)', 
   await page.screenshot({ path: `${SHOTS}/44-incentive-preview.png` });
 });
 
-test('P4-05: record tax withheld on a BRV, income tax form by BRV no., entry shows received', async ({
+test('P4-05: record tax withheld on a BRV, income tax form for its BRV, entry shows received', async ({
   page,
 }) => {
   const brvNo = String(Date.now()).slice(-9);
@@ -132,13 +132,14 @@ test('P4-05: record tax withheld on a BRV, income tax form by BRV no., entry sho
   await dlg.getByLabel('Doc #').fill(brvNo);
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('cell', { name: `BRV ${brvNo}` }).first()).toBeVisible();
-  // BR-TWH-04: the income tax form — found by the BRV number, credited at once
-  await page.goto('/accounts/tax-form?kind=IT');
+  // BR-TWH-04: the income tax form from the entry — customer chosen, the BRV ticked
+  await page
+    .getByRole('link', { name: `Income tax form for BRV ${brvNo}` })
+    .first()
+    .click();
   await expect(page.getByRole('heading', { name: 'Income tax form' })).toBeVisible();
-  await page.getByLabel('BRV no.').fill(brvNo);
-  await page.getByRole('button', { name: 'Find' }).click();
-  await expect(page.getByText('102-04').first()).toBeVisible();
-  await page.getByLabel('Income tax (PKR)').fill('10000');
+  await expect(page.getByRole('checkbox', { name: `Include BRV ${brvNo}` })).toBeChecked();
+  await page.getByRole('textbox', { name: `Tax received for BRV ${brvNo}` }).fill('10000');
   await page.screenshot({ path: `${SHOTS}/45b-income-tax-form.png` });
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   // back on Tax withheld, filtered to the BRV: the entry's challan column shows it received
