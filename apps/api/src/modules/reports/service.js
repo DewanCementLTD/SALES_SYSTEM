@@ -14,6 +14,11 @@ import {
   R7_COLUMNS,
   R10_COLUMNS,
   R11_COLUMNS,
+  R14_COLUMNS,
+  R15_COLUMNS,
+  incentiveGroupOf,
+  parseIncentiveGroups,
+  retentionPerTon,
   REPORTS,
   TAX_SUMMARY_COLUMNS,
   dec,
@@ -909,6 +914,271 @@ async function permitVsDispatch(tx, p, branches) {
   };
 }
 
+// ---------------------------------------------------------------- R14 / R15 (BR-INC-05)
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]}-${ym.slice(0, 4)}`;
+const FACT_KEYS = [
+  'qty',
+  'value',
+  'salesTax',
+  'fed',
+  'collection',
+  'returns',
+  'target',
+  'special',
+  'priceDiff',
+  'freight',
+  'targetQty',
+  'dealQty',
+  'dealCollection',
+];
+const emptyFacts = () => Object.fromEntries(FACT_KEYS.map((k) => [k, dec(0)]));
+const addFacts = (a, b) => {
+  for (const k of FACT_KEYS) a[k] = a[k].plus(b[k]);
+  return a;
+};
+const NOTE_COL = {
+  TARGET: 'target',
+  COLLECTION: 'special',
+  PRICE_DIFF: 'priceDiff',
+  FREIGHT: 'freight',
+};
+
+/**
+ * Per customer and month of one branch: dispatch (invoices), collection (verified BRVs, bounced
+ * included as collected), cheque returns (by return date) and incentive notes by column
+ * (INCENTIVE_NOTE_GROUPS; debit notes and reversals count negative). Map 'customer|YYYY-MM' →
+ * { customerCode, customerName, month, facts }.
+ */
+async function incentiveFacts(tx, brnch, p) {
+  const range = {
+    ...(p.customerFrom ? { cf: p.customerFrom } : {}),
+    ...(p.customerTo ? { ct: p.customerTo } : {}),
+  };
+  const cust = (alias) =>
+    `${p.customerFrom ? `AND ${alias}.CUSTOMER_CODE >= :cf` : ''} ${p.customerTo ? `AND ${alias}.CUSTOMER_CODE <= :ct` : ''}`;
+  const binds = { b: brnch, f: p.from, t: p.to, ...range };
+  const out = new Map();
+  const at = (code, name, ym) => {
+    const k = `${code}|${ym}`;
+    if (!out.has(k))
+      out.set(k, { customerCode: code, customerName: name, month: ym, facts: emptyFacts() });
+    const e = out.get(k);
+    if (!e.customerName && name) e.customerName = name;
+    return e.facts;
+  };
+  const names = new Map();
+  const nameOf = async (code) => {
+    if (!names.has(code)) {
+      const r = await tx.one(
+        'SELECT CUSTOMER_NAME FROM CUSTOMER_INFO WHERE BRNCH = :b AND CUSTOMER_CODE = :c',
+        { b: brnch, c: code },
+      );
+      names.set(code, r?.CUSTOMER_NAME ?? null);
+    }
+    return names.get(code);
+  };
+
+  const inv = await tx.many(
+    `SELECT i.CUSTOMER_CODE, TO_CHAR(i.INVOICE_DATE, 'YYYY-MM') AS YM, SUM(i.QTY_TON) AS QTY,
+            SUM(i.SALE_PROCEEDS) AS VAL, SUM(i.ST_AMT) AS ST, SUM(i.FED_AMT) AS FED
+       FROM SALES_INVOICE i WHERE ${INVOICE_RANGE} ${cust('i')}
+      GROUP BY i.CUSTOMER_CODE, TO_CHAR(i.INVOICE_DATE, 'YYYY-MM')`,
+    binds,
+    { maxRows: 50000 },
+  );
+  for (const r of inv) {
+    const f = at(r.CUSTOMER_CODE, await nameOf(r.CUSTOMER_CODE), r.YM);
+    f.qty = f.qty.plus(dec(r.QTY ?? 0));
+    f.value = f.value.plus(dec(r.VAL ?? 0));
+    f.salesTax = f.salesTax.plus(dec(r.ST ?? 0));
+    f.fed = f.fed.plus(dec(r.FED ?? 0));
+  }
+  const coll = await tx.many(
+    `SELECT r.CUSTOMER_CODE, TO_CHAR(r.CR_DATE, 'YYYY-MM') AS YM, SUM(r.AMOUNT) AS AMT
+       FROM CASH_CHEQUE_RECEIPTS r
+      WHERE r.BRNCH = :b AND r.CASH_CHEQ_CD = 'Q' AND ${BRV_STATUS_SQL} IN ('VERIFIED', 'CLEARED', 'BOUNCED')
+        AND r.CR_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND r.CR_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+        ${cust('r')}
+      GROUP BY r.CUSTOMER_CODE, TO_CHAR(r.CR_DATE, 'YYYY-MM')`,
+    binds,
+    { maxRows: 50000 },
+  );
+  for (const r of coll) {
+    const f = at(r.CUSTOMER_CODE, await nameOf(r.CUSTOMER_CODE), r.YM);
+    f.collection = f.collection.plus(dec(r.AMT ?? 0));
+  }
+  const ret = await tx.many(
+    `SELECT r.CUSTOMER_CODE, TO_CHAR(r.RETURN_DATE, 'YYYY-MM') AS YM, SUM(r.AMOUNT) AS AMT
+       FROM CASH_CHEQUE_RECEIPTS r
+      WHERE r.BRNCH = :b AND r.CASH_CHEQ_CD = 'Q' AND ${BRV_STATUS_SQL} = 'BOUNCED'
+        AND r.RETURN_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND r.RETURN_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+        ${cust('r')}
+      GROUP BY r.CUSTOMER_CODE, TO_CHAR(r.RETURN_DATE, 'YYYY-MM')`,
+    binds,
+    { maxRows: 50000 },
+  );
+  for (const r of ret) {
+    const f = at(r.CUSTOMER_CODE, await nameOf(r.CUSTOMER_CODE), r.YM);
+    f.returns = f.returns.plus(dec(r.AMT ?? 0));
+  }
+  const groups = parseIncentiveGroups(
+    await new SettingsReader(tx).get(brnch, 'INCENTIVE_NOTE_GROUPS'),
+  );
+  const types = [...groups.keys()].filter((c) => /^\d{3}$/.test(c));
+  if (types.length) {
+    const tb = Object.fromEntries(types.map((c, i) => [`nt${i}`, c]));
+    const notes = await tx.many(
+      `SELECT n.CUSTOMER_CODE, TO_CHAR(n.DB_CR_DATE, 'YYYY-MM') AS YM, n.NOTE_TYPE, n.DB_CR_CD,
+              NVL(n.NET_AMOUNT, n.AMOUNT) AS AMT, n.COLLECTION_INCENTIVE_AMOUNT AS CIA,
+              n.DEAL_INCENTIVE_QUANTITY AS DIQ, n.TARGET_QUANTITY AS TQ
+         FROM CREDIT_NOTE n
+        WHERE n.BRNCH = :b AND NVL(n.DOC_STATUS, 'POSTED') IN ('POSTED', 'REVERSED')
+          AND n.DB_CR_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND n.DB_CR_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+          AND n.NOTE_TYPE IN (${types.map((_, i) => `:nt${i}`).join(', ')})
+          ${cust('n')}`,
+      { ...binds, ...tb },
+      { maxRows: 50000 },
+    );
+    for (const r of notes) {
+      const g = incentiveGroupOf(
+        { noteType: r.NOTE_TYPE, collectionAmount: r.CIA, incentiveQty: r.DIQ },
+        groups,
+      );
+      if (!g) continue;
+      const sign = r.DB_CR_CD === 'D' ? -1 : 1;
+      const f = at(r.CUSTOMER_CODE, await nameOf(r.CUSTOMER_CODE), r.YM);
+      f[NOTE_COL[g]] = f[NOTE_COL[g]].plus(dec(r.AMT ?? 0).times(sign));
+      if (g === 'COLLECTION') {
+        f.dealQty = f.dealQty.plus(dec(r.DIQ ?? 0).times(sign));
+        f.dealCollection = f.dealCollection.plus(dec(r.CIA ?? 0).times(sign));
+      }
+      if (g === 'TARGET') f.targetQty = f.targetQty.plus(dec(r.TQ ?? 0).times(sign));
+    }
+  }
+  return out;
+}
+
+const totalIncentives = (f) => f.target.plus(f.special).plus(f.priceDiff).plus(f.freight);
+
+/** R14 row of one month (or a total). */
+function r14Row(label, f) {
+  const total = totalIncentives(f);
+  return {
+    month: label,
+    qty: f.qty.toFixed(3),
+    value: f.value.toFixed(2),
+    avgRate: perTon(f.value, f.qty),
+    salesTax: f.salesTax.toFixed(2),
+    fed: f.fed.toFixed(2),
+    collection: f.collection.toFixed(2),
+    target: f.target.toFixed(2),
+    special: f.special.toFixed(2),
+    priceDiff: f.priceDiff.toFixed(2),
+    freight: f.freight.toFixed(2),
+    total: total.toFixed(2),
+    perTon: perTon(total, f.qty),
+    retention: retentionPerTon({ ...f, incentives: total }),
+  };
+}
+
+/** R14 Customer / Month wise retention with the incentives (legacy "Customerwise Incntv Detail"). */
+async function customerMonthRetention(tx, p, branches) {
+  const groups = [];
+  const grand = emptyFacts();
+  for (const brnch of branches) {
+    const facts = await incentiveFacts(tx, brnch, p);
+    const byCust = new Map();
+    for (const e of facts.values()) {
+      if (!byCust.has(e.customerCode))
+        byCust.set(e.customerCode, { name: e.customerName, months: [] });
+      byCust.get(e.customerCode).months.push(e);
+    }
+    if (byCust.size > REPORT_MAX_LINES)
+      throw Errors.rule('R14', `More than ${REPORT_MAX_LINES} customers: choose a customer range`);
+    for (const code of [...byCust.keys()].sort()) {
+      const { name, months } = byCust.get(code);
+      const sub = emptyFacts();
+      const rows = months
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .map((m) => {
+          addFacts(sub, m.facts);
+          return r14Row(monthLabel(m.month), m.facts);
+        });
+      addFacts(grand, sub);
+      groups.push({
+        title:
+          `${code} ${name ?? ''}`.trim() + (branches.length > 1 ? ` · ${branchName(brnch)}` : ''),
+        rows,
+        totals: r14Row('Total', sub),
+      });
+    }
+  }
+  return { columns: R14_COLUMNS, groups, totals: groups.length ? r14Row('Total', grand) : null };
+}
+
+/** R15 row of one month (or a total). */
+function r15Row(label, f) {
+  const total = totalIncentives(f);
+  const netSale = f.value.minus(f.fed).minus(f.salesTax).minus(total);
+  return {
+    month: label,
+    collection: f.collection.toFixed(2),
+    returns: f.returns.toFixed(2),
+    netCollection: f.collection.minus(f.returns).toFixed(2),
+    qty: f.qty.toFixed(3),
+    value: f.value.toFixed(2),
+    fed: f.fed.toFixed(2),
+    salesTax: f.salesTax.toFixed(2),
+    targetQty: f.targetQty.toFixed(3),
+    target: f.target.toFixed(2),
+    dealQty: f.dealQty.toFixed(3),
+    dealCollection: f.dealCollection.toFixed(2),
+    special: f.special.toFixed(2),
+    priceDiff: f.priceDiff.toFixed(2),
+    freight: f.freight.toFixed(2),
+    total: total.toFixed(2),
+    netSale: netSale.toFixed(2),
+    avgRate: perTon(f.value, f.qty),
+    retention: perTon(netSale, f.qty),
+    targetPerTon: perTon(f.target, f.targetQty),
+    collectionPerTon: perTon(f.special, f.dealQty),
+    totalPerTon:
+      f.targetQty.isZero() && f.dealQty.isZero()
+        ? null
+        : dec(perTon(f.target, f.targetQty) ?? 0)
+            .plus(dec(perTon(f.special, f.dealQty) ?? 0))
+            .toFixed(2),
+    avgPerTon: perTon(total, f.qty),
+  };
+}
+
+/** R15 Collection - Dispatch + Incentives - Retention by month (legacy SD_MULTY7). */
+async function collectionDispatchIncentives(tx, p, branches) {
+  const groups = [];
+  const grand = emptyFacts();
+  for (const brnch of branches) {
+    const facts = await incentiveFacts(tx, brnch, p);
+    const byMonth = new Map();
+    for (const e of facts.values()) {
+      if (!byMonth.has(e.month)) byMonth.set(e.month, emptyFacts());
+      addFacts(byMonth.get(e.month), e.facts);
+    }
+    const sub = emptyFacts();
+    const rows = [...byMonth.keys()].sort().map((m) => {
+      addFacts(sub, byMonth.get(m));
+      return r15Row(monthLabel(m), byMonth.get(m));
+    });
+    addFacts(grand, sub);
+    if (rows.length) groups.push({ title: branchName(brnch), rows, totals: r15Row('Total', sub) });
+  }
+  return {
+    columns: R15_COLUMNS,
+    groups,
+    totals: groups.length > 1 ? r15Row('Total', grand) : null,
+  };
+}
+
 const BUILDERS = {
   r1: (tx, p, br) => ledgerReport(tx, 'DO', p, br),
   r5: (tx, p, br) => creditNotes(tx, p, br),
@@ -922,6 +1192,8 @@ const BUILDERS = {
   r10: (tx, p, br) => outstandingDos(tx, p, br),
   r11: (tx, p, br) => permitVsDispatch(tx, p, br),
   r13: (tx, p, br) => ledgerReport(tx, 'DC', p, br),
+  r14: (tx, p, br) => customerMonthRetention(tx, p, br),
+  r15: (tx, p, br) => collectionDispatchIncentives(tx, p, br),
 };
 
 /**

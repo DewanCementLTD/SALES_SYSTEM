@@ -296,6 +296,15 @@ const DEFS = [
     perBranch: true,
   },
   {
+    key: 'INCENTIVE_NOTE_GROUPS',
+    def: 'TARGET:008;COLLECTION:011;PRICE_DIFF:007;FREIGHT:002,010',
+    type: 'STRING',
+    rule: 'BR-INC-05',
+    descr:
+      'Credit note types per incentive report column (R14 / R15). Karachi: target 008, collection 011 SP INCENTIVES, price difference 007 REVISION OF RATE, freight 002 / 010. Hattar (migration 027): target 008 / 010, price difference 005, freight 002 / 006. To confirm with Finance',
+    perBranch: true,
+  },
+  {
     key: 'NOTE_TYPE_WHT',
     def: '009',
     type: 'STRING',

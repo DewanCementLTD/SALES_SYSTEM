@@ -42,7 +42,7 @@ Format `module.action`. Standard actions:
 | ledger    | `ledger.view`, `ledger.print`, `ledger.share`, `ledger.recon`                                                                                                                                         |
 | note      | `note.view`, `note.create`, `note.approve`, `note.post`, `note.reverse`, `note.transfer`, `note.print`, `note.share`                                                                                  |
 | incentive | `incentive.view`, `incentive.run`, `incentive.commit`, `target.view`, `target.update`                                                                                                                 |
-| report    | `report.r1` … `report.r13`, `report.merge_branches`, `report.export`, `report.share`                                                                                                                  |
+| report    | `report.r1` … `report.r13` (R14 / R15 use `report.r12` for now), `report.merge_branches`, `report.export`, `report.share`                                                                             |
 | dashboard | `dashboard.sales`, `dashboard.plant`, `dashboard.management`                                                                                                                                          |
 | approval  | `approval.inbox` (see requests routed to own roles)                                                                                                                                                   |
 

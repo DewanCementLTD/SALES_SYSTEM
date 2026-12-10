@@ -2,7 +2,7 @@
 // jobs, job status. Permission per report: report.<code> in every branch read; several branches
 // at once ("all") also needs report.merge_branches; render needs report.export.
 import { randomUUID } from 'node:crypto';
-import { P, REPORTS, REPORT_CODES, zRenderRequest } from '@dcl/shared';
+import { P, REPORTS, REPORT_CODES, reportPermission, zRenderRequest } from '@dcl/shared';
 import { z } from 'zod';
 import { Errors } from '../../lib/errors.js';
 import { enqueue } from '../outbox/service.js';
@@ -52,7 +52,7 @@ export default async function reportRoutes(app) {
         parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
       );
     const p = parsed.data;
-    const need = [`report.${code}`, ...(exporting ? [P.report.export] : [])];
+    const need = [reportPermission(code), ...(exporting ? [P.report.export] : [])];
     const allowed = await request.authz.allowedBranches();
     let branches;
     if (p.brnch === 'all') {
@@ -63,7 +63,7 @@ export default async function reportRoutes(app) {
       for (const b of allowed)
         if (
           need.every((k) => perms.has(k)) &&
-          (await request.authz.permissions(b)).has(`report.${code}`)
+          (await request.authz.permissions(b)).has(reportPermission(code))
         )
           branches.push(b);
     } else {
@@ -74,7 +74,7 @@ export default async function reportRoutes(app) {
       if (missing) throw Errors.forbidden(`You need ${missing} for this report`);
       branches = [b];
     }
-    if (!branches.length) throw Errors.forbidden(`You need report.${code}`);
+    if (!branches.length) throw Errors.forbidden(`You need ${reportPermission(code)}`);
     return { params: p, branches };
   }
 
@@ -114,8 +114,8 @@ export default async function reportRoutes(app) {
           groupBy: REPORTS[c].groupBy,
           form: REPORTS[c].form,
           built: built.includes(c),
-          allowed: perms.has(`report.${c}`),
-          canExport: perms.has(`report.${c}`) && perms.has(P.report.export),
+          allowed: perms.has(reportPermission(c)),
+          canExport: perms.has(reportPermission(c)) && perms.has(P.report.export),
         })),
         canMerge: perms.has(P.report.merge_branches),
       };

@@ -7,6 +7,7 @@
 //   group:  { title, opening?: row, rows: row[], totals?: row, closing?: row }
 //   row:    { [column key]: string|number|null }  (money/qty as strings)
 import { z } from 'zod';
+import { dec } from './money.js';
 import { zIsoDate } from './validators.js';
 
 const zBranchParam = z
@@ -67,7 +68,8 @@ export const zCustomerRangeParams = z
 
 /**
  * @typedef {{ code: string, title: string, legacyCode?: string, params: z.ZodTypeAny,
- *   form: ('range'|'customer'|'asOf'|'customerRange')[], built: boolean, groupBy: string }} ReportDef
+ *   form: ('range'|'customer'|'asOf'|'customerRange')[], built: boolean, groupBy: string,
+ *   permission?: string }} ReportDef
  */
 /** @type {Record<string, ReportDef>} */
 export const REPORTS = Object.freeze({
@@ -169,6 +171,26 @@ export const REPORTS = Object.freeze({
     built: false,
     groupBy: 'Seven blocks',
   },
+  r14: {
+    code: 'r14',
+    title: 'Customer / Month Wise Retention (incentives)',
+    params: zCustomerRangeParams,
+    form: ['range', 'customerRange'],
+    built: true,
+    groupBy: 'Customer → month',
+    // R12 family (retention, incentives): no own permission until the roles are seeded again
+    permission: 'report.r12',
+  },
+  r15: {
+    code: 'r15',
+    title: 'Collection - Dispatch + Incentives - Retention',
+    legacyCode: 'SD_MULTY7',
+    params: zRange,
+    form: ['range'],
+    built: true,
+    groupBy: 'Month',
+    permission: 'report.r12',
+  },
   r13: {
     code: 'r13',
     title: 'Customer Ledger (DC Based)',
@@ -180,6 +202,9 @@ export const REPORTS = Object.freeze({
   },
 });
 export const REPORT_CODES = Object.freeze(Object.keys(REPORTS));
+
+/** Permission needed to run a report (`report.<code>` unless the report names another). */
+export const reportPermission = (code) => REPORTS[code]?.permission ?? `report.${code}`;
 
 /** Render request (POST /reports/{code}/render). */
 export const zRenderRequest = z.object({
@@ -360,3 +385,99 @@ export function paramText(p, extra = []) {
     .filter(Boolean)
     .join(' · ');
 }
+
+// ---------------------------------------------------------------- incentive reports (BR-INC-05)
+/** Credit note groups of the incentive reports (setting INCENTIVE_NOTE_GROUPS). */
+export const INCENTIVE_GROUP_CODES = Object.freeze([
+  'TARGET',
+  'COLLECTION',
+  'PRICE_DIFF',
+  'FREIGHT',
+]);
+
+/** "TARGET:008;COLLECTION:011;FREIGHT:002,010" → Map(note type → group). Unknown groups ignored. */
+export function parseIncentiveGroups(value) {
+  const out = new Map();
+  for (const part of String(value ?? '').split(';')) {
+    const [group, codes = ''] = part.split(':').map((x) => x.trim());
+    if (!INCENTIVE_GROUP_CODES.includes(group)) continue;
+    for (const c of codes
+      .split(',')
+      .map((x) => x.trim())
+      .filter(Boolean))
+      out.set(c, group);
+  }
+  return out;
+}
+
+/**
+ * BR-INC-05: which incentive column a credit / debit note counts in, or null. A note of a target
+ * type that carries a collection amount or a deal qty is a collection (deal) incentive (Hattar
+ * writes both on 008).
+ * @param {{ noteType: string, collectionAmount?: any, incentiveQty?: any }} n
+ * @param {Map<string, string>} groups
+ */
+export function incentiveGroupOf(n, groups) {
+  const g = groups.get(n.noteType) ?? null;
+  if (g === 'TARGET' && (dec(n.collectionAmount ?? 0).gt(0) || dec(n.incentiveQty ?? 0).gt(0)))
+    return 'COLLECTION';
+  return g;
+}
+
+/** Retention per ton = (value − sales tax − FED − incentives) ÷ qty (0 without qty). */
+export function retentionPerTon({ value, salesTax, fed, incentives, qty }) {
+  const q = dec(qty ?? 0);
+  if (q.lte(0)) return '0.00';
+  return dec(value ?? 0)
+    .minus(dec(salesTax ?? 0))
+    .minus(dec(fed ?? 0))
+    .minus(dec(incentives ?? 0))
+    .div(q)
+    .toDecimalPlaces(2)
+    .toFixed(2);
+}
+
+/** R14 (legacy "Customer/Month Wise Retention"): per customer, one row per month. */
+export const R14_COLUMNS = Object.freeze([
+  col('month', 'Month', 'text', 10),
+  col('qty', 'Qty (t)', 'qty', 12),
+  col('value', 'Value', 'money', 16),
+  col('avgRate', 'Avg rate', 'money', 10),
+  col('salesTax', 'Sales tax', 'money', 14),
+  col('fed', 'FED', 'money', 14),
+  col('collection', 'Collection', 'money', 16),
+  col('target', 'Target incentive', 'money', 14),
+  col('special', 'Sp. (collection) incentive', 'money', 14),
+  col('priceDiff', 'Price diff', 'money', 12),
+  col('freight', 'Freight subsidy', 'money', 12),
+  col('total', 'Total incentives', 'money', 14),
+  col('perTon', 'Incentive / ton', 'money', 10),
+  col('retention', 'Retention / ton', 'money', 10),
+]);
+
+/** R15 (legacy SD_MULTY7 "Collection-Despatch+Incentives-Retention Detail"): one row per month. */
+export const R15_COLUMNS = Object.freeze([
+  col('month', 'Month', 'text', 10),
+  col('collection', 'Collection BRV', 'money', 16),
+  col('returns', 'Return', 'money', 14),
+  col('netCollection', 'Net collection', 'money', 16),
+  col('qty', 'Dispatch qty', 'qty', 12),
+  col('value', 'Dispatch value', 'money', 16),
+  col('fed', 'FED', 'money', 14),
+  col('salesTax', 'Sales tax', 'money', 14),
+  col('targetQty', 'Target incentive qty', 'qty', 12),
+  col('target', 'Target incentive value', 'money', 14),
+  col('dealQty', 'Deal collection incentive qty', 'qty', 12),
+  col('dealCollection', 'Deal collection', 'money', 16),
+  col('special', 'Deal collection incentive', 'money', 14),
+  col('priceDiff', 'Price diff incentive', 'money', 12),
+  col('freight', 'Freight subsidy', 'money', 12),
+  col('total', 'Total incentives', 'money', 14),
+  col('netSale', 'Net sale value', 'money', 16),
+  col('avgRate', 'Avg rate', 'money', 10),
+  col('retention', 'Retention / ton', 'money', 10),
+  col('targetPerTon', 'Target incentive / ton', 'money', 10),
+  col('collectionPerTon', 'Collection incentive / ton', 'money', 10),
+  col('totalPerTon', 'Total incentive / ton', 'money', 10),
+  col('avgPerTon', 'Avg incentive / ton', 'money', 10),
+]);

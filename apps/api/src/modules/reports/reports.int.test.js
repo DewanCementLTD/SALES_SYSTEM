@@ -613,3 +613,75 @@ describe('reports R10, R11 (P5-06)', () => {
     expect(g.rows.some((x) => x.permit === '  DM 99000002')).toBe(false);
   });
 });
+
+describe('reports R14, R15 (BR-INC-05)', () => {
+  /** Posted credit / debit notes of 912-351 in November 2026 with incentive figures. */
+  async function seedIncentiveNotes() {
+    await t.db.withTx(async (tx) => {
+      let n = 99990100;
+      for (const [kind, type, amt, cia, diq, tq] of [
+        ['C', '011', '1452885', '50000000', '2075.55', null], // collection (deal) incentive
+        ['C', '008', '24000', null, null, '40'], // target incentive
+        ['C', '010', '10000', null, null, null], // freight
+        ['D', '011', '100000', '3500000', '145.29', null], // part reversed
+        ['C', '001', '777', null, null, null], // adjustment: not an incentive
+      ]) {
+        n += 1;
+        await tx.exec(
+          `INSERT INTO CREDIT_NOTE (SRL_NO, DB_CR_DATE, CUSTOMER_CODE, DB_CR_CD, NOTE_TYPE, AMOUNT,
+             NET_AMOUNT, POST, COMPC, BRNCH, DOC_STATUS, ROW_VER, CREATED_BY, CREATED_ON,
+             COLLECTION_INCENTIVE_AMOUNT, DEAL_INCENTIVE_QUANTITY, TARGET_QUANTITY)
+           VALUES (:n, :d, '912-351', :k, :t, :a, :a, 'Y', 1, 1, 'POSTED', 1, 'test', :d, :cia, :diq, :tq)`,
+          { n, d: new Date('2026-11-15T10:00:00+05:00'), k: kind, t: type, a: amt, cia, diq, tq },
+        );
+      }
+    });
+  }
+  const nov = (doc) =>
+    doc.groups
+      .find((g) => g.title.startsWith('912-351'))
+      ?.rows.find((r) => r.month === 'Nov-2026') ?? {};
+  const d = (a, b, k) =>
+    dec(a[k] ?? 0)
+      .minus(dec(b[k] ?? 0))
+      .toFixed(2);
+
+  it('R14 per customer and month; R15 per month: dispatch, incentives by column, retention', async () => {
+    const fm = await as({ 1: ['FINANCE_MANAGER'] });
+    const q = '?from=2026-11-01&to=2026-11-30&customerFrom=912-351&customerTo=912-351';
+    let r = await fm.get(`/api/v1/reports/r14${q}`);
+    expect(r.statusCode, r.body).toBe(200);
+    const before = nov(r.json());
+    const r15Before = (await fm.get('/api/v1/reports/r15?from=2026-11-01&to=2026-11-30')).json();
+    await seedInvoices();
+    await seedIncentiveNotes();
+    r = await fm.get(`/api/v1/reports/r14${q}`);
+    const doc = r.json();
+    expect(doc.columns.map((c) => c.key)).toContain('retention');
+    const after = nov(doc);
+    expect(d(after, before, 'qty')).toBe('95.50'); // 35 + 20.5 + 40
+    expect(d(after, before, 'special')).toBe('1352885.00'); // 1,452,885 − 100,000 debit
+    expect(d(after, before, 'target')).toBe('24000.00');
+    expect(d(after, before, 'freight')).toBe('10000.00');
+    expect(d(after, before, 'total')).toBe('1386885.00');
+    const f = (k) => dec(after[k]);
+    expect(after.retention).toBe(
+      f('value')
+        .minus(f('salesTax'))
+        .minus(f('fed'))
+        .minus(f('total'))
+        .div(f('qty'))
+        .toDecimalPlaces(2)
+        .toFixed(2),
+    );
+
+    const r15 = (await fm.get('/api/v1/reports/r15?from=2026-11-01&to=2026-11-30')).json();
+    const m = (doc2) => doc2.groups[0]?.rows.find((x) => x.month === 'Nov-2026') ?? {};
+    expect(d(m(r15), m(r15Before), 'dealCollection')).toBe('46500000.00');
+    expect(d(m(r15), m(r15Before), 'dealQty')).toBe('1930.26');
+    expect(d(m(r15), m(r15Before), 'targetQty')).toBe('40.00');
+    expect(d(m(r15), m(r15Before), 'qty')).toBe('110.50'); // + 102-04 SRC 15 t
+    const isb = await as({ 2: ['MARKETING'] }, 2);
+    expect((await isb.get(`/api/v1/reports/r14${q}`)).statusCode).toBe(403);
+  });
+});
