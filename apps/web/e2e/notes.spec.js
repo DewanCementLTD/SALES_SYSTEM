@@ -173,3 +173,25 @@ test('P4-04: monthly target → achievement page; slab sheets tab', async ({ pag
   await page.goto('/accounts/targets?view=slabs');
   await expect(page.getByRole('button', { name: 'New slab sheet' })).toBeVisible();
 });
+
+test('BR-INC-07: deal sheet with product slabs → sheet page earned so far', async ({ page }) => {
+  await login(page);
+  await page.goto('/accounts/deal-incentives/new');
+  await page.getByLabel('Deal month (YYYYMM)').fill('203001');
+  await page.getByLabel('Product', { exact: true }).click();
+  await page.getByRole('option', { name: /^OPC/ }).first().click();
+  await page.getByLabel('Booking rate (Rs/ton)').fill('1250');
+  await page.getByLabel('Net collection from (Rs)').fill('5000000');
+  await page.getByLabel('Rs per bag').fill('20');
+  await page.getByRole('button', { name: 'Add slab' }).click();
+  await page.getByLabel('Net collection from (Rs)').nth(1).fill('10000000');
+  await page.getByLabel('Rs per bag').nth(1).fill('30');
+  await page.screenshot({ path: `${SHOTS}/48-deal-sheet-new.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save deal sheet' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: /^Deal sheet DIN \d+ · 203001/ }),
+  ).toBeVisible();
+  await expect(page.getByText('Rs 30.00/bag')).toBeVisible();
+  await expect(page.getByText('Earned so far', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/49-deal-sheet.png`, fullPage: true });
+});

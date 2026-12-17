@@ -210,6 +210,13 @@ export const NAV = [
         built: true,
       },
       {
+        label: 'Deal incentives',
+        href: '/accounts/deal-incentives',
+        perm: ['incentive.view'],
+        phase: 'P4',
+        built: true,
+      },
+      {
         label: 'Targets',
         href: '/accounts/targets',
         perm: ['target.view'],

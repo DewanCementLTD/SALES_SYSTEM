@@ -74,6 +74,15 @@ const DEFS = [
       'What counts towards a monthly target: DO (tons of DOs issued in the month, not cancelled) or INVOICE (invoiced tons)',
   },
   {
+    key: 'NOTE_TYPE_DEAL_INC',
+    def: '011',
+    type: 'STRING',
+    rule: 'BR-INC-07',
+    descr:
+      'Credit note type of the deal collection incentive (Karachi 011 SP INCENTIVES; Hattar has no 011: 008 by migration 030, to confirm)',
+    perBranch: true,
+  },
+  {
     key: 'NOTE_TYPE_TARGET_INC',
     def: '010',
     type: 'STRING',

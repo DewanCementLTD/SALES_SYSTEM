@@ -73,7 +73,7 @@ export default function CollectionIncentivesPage() {
       <PageHeader
         icon={HandCoins}
         title="Collection incentives"
-        subtitle="Incentive on the money a dealer paid in a period (deal incentive). Commit a run to draft one credit note per dealer."
+        subtitle="Incentive on the money a dealer paid in a period, at a rate per ton set per dealer. Commit a run to draft one credit note per dealer. (The deal collection incentive with slabs is under Deal incentives.)"
         crumbs={[{ label: 'Accounts' }, { label: 'Collection incentives' }]}
         actions={
           s.can('incentive.run') && (
