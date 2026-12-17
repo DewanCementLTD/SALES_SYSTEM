@@ -1,6 +1,7 @@
 // Targets, achievement and slab sheets (TASKS P4-04; BR-INC-02). SALES_NEW, rolled back.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client, buildTestApp, createUser } from '../../../test/helpers/app.js';
+import { runDueIncentives } from './service.js';
 
 /** @type {Awaited<ReturnType<typeof buildTestApp>>} */
 let t;
@@ -234,7 +235,7 @@ describe('targets (P4-04)', () => {
           `INSERT INTO DELIVERY_ORDER (DEL_ORDER_NO, DO_TYPE, BRNCH, COMPC, YEAR, CUSTOMER_CODE, ORDER_NO, SR_NO,
              ORDER_DATE, SCHED_DATE, DO_QUANTITY, QTY_TYPE, NO_OF_BAGS, CANCEL_CODE, POST, DOC_STATUS, ROW_VER,
              DO_RATE, DO_VALUE, PRICE_CODE, PRODUCT_CODE, DISPATCHED_TON, QR_VER, CREATED_BY, CREATED_ON, DEST_GEO_CODE)
-           VALUES (:n, 'OS', 1, 1, 2030, '912-351', 227000758, 1, :d, :d, :q, 'BAGS', 0, :cc, 'N', :st, 1,
+           VALUES (:n, 'OS', 1, 1, 2027, '912-351', 227000758, 1, :d, :d, :q, 'BAGS', 0, :cc, 'N', :st, 1,
              1, 1, 'MRMOSDDU03', 'OPC', 0, 1, 'test', :d, :g)`,
           {
             n: no,
@@ -269,5 +270,91 @@ describe('targets (P4-04)', () => {
       [a, '800.000', '53.3'],
       [b, '300.000', '60.0'],
     ]);
+  });
+  it('BR-INC-06: after the month the worker posts the target incentive (rate × tons, tiers added) to the ledger, once', async () => {
+    t.clock.set('2026-08-15T05:00:00Z');
+    const sm = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] });
+    await t.db.withTx(async (tx) => {
+      for (const [no, qty, day] of [
+        [22799200001, 700, '2026-08-02'],
+        [22799200002, 500, '2026-08-31'],
+      ])
+        await tx.exec(
+          `INSERT INTO DELIVERY_ORDER (DEL_ORDER_NO, DO_TYPE, BRNCH, COMPC, YEAR, CUSTOMER_CODE, ORDER_NO, SR_NO,
+             ORDER_DATE, SCHED_DATE, DO_QUANTITY, QTY_TYPE, NO_OF_BAGS, CANCEL_CODE, POST, DOC_STATUS, ROW_VER,
+             DO_RATE, DO_VALUE, PRICE_CODE, PRODUCT_CODE, DISPATCHED_TON, QR_VER, CREATED_BY, CREATED_ON)
+           VALUES (:n, 'OS', 1, 1, 2027, '912-351', 227000758, 1, :d, :d, :q, 'BAGS', 0, 'N', 'N', 'ISSUED', 1,
+             1, 1, 'MRMOSDDU03', 'OPC', 0, 1, 'test', :d)`,
+          { n: no, d: new Date(`${day}T10:00:00+05:00`), q: qty },
+        );
+    });
+    let r = await sm.post('/api/v1/targets', {
+      month: '202608',
+      date: '2026-07-31',
+      lines: [
+        {
+          customerCode: '912-351',
+          qty: '1000',
+          additionQty: '1100',
+          specialQty: '2000',
+          rate: '100',
+          additionRate: '150',
+          specialRate: '200',
+        },
+        { customerCode: '102-04', qty: '500', rate: '50' },
+      ],
+    });
+    expect(r.statusCode, r.body).toBe(201);
+    const tg = r.json();
+    expect(tg.lines[0]).toMatchObject({
+      rate: '100.00',
+      additionRate: '150.00',
+      specialRate: '200.00',
+    });
+    const url = `/api/v1/targets/1/${tg.serno}`;
+
+    // during the month: the incentive so far shows, nothing is posted
+    let ach = (await sm.get(`${url}/achievement`)).json();
+    expect(ach.lines[0].incentive).toMatchObject({ amount: '300000.00' }); // 1200 × (100 + 150)
+    expect(ach).toMatchObject({ incentive: '300000.00', incentiveStatus: null });
+    r = await sm.post(`${url}/incentive`, {});
+    expect(r.json().ruleId).toBe('BR-INC-06'); // month not over
+
+    const now = new Date('2026-09-01T05:00:00Z');
+    t.clock.set(now.toISOString());
+    const done = await runDueIncentives(t.db, { now });
+    const fin = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] }); // the clock moved on
+    expect(done).toContainEqual({ brnch: 1, serno: tg.serno, ok: true });
+    ach = (await fin.get(`${url}/achievement`)).json();
+    expect(ach).toMatchObject({ incentiveStatus: 'POSTED', incentiveRunOn: '2026-09-01' });
+    const [l1, l2] = ach.lines;
+    expect(l1).toMatchObject({ incentivePaid: '300000.00' });
+    expect(l2).toMatchObject({ incentivePaid: '0.00', incentiveNoteSrlNo: null });
+    const note = (await fin.get(`/api/v1/notes/1/C/${l1.incentiveNoteSrlNo}`)).json();
+    expect(note).toMatchObject({
+      status: 'POSTED',
+      customerCode: '912-351',
+      net: '300000.00',
+      noteType: '008', // Karachi (migration 029)
+    });
+    const cr = await t.db.read((tx) =>
+      tx.one(
+        `SELECT SUM(CREDIT) AS CR FROM CUSTOMER_LEDGER WHERE BRNCH = 1 AND DOC_TYPE = 'CN'
+          AND DOC_NO = :n AND LEDGER_TYPE = 'DC'`,
+        { n: l1.incentiveNoteSrlNo },
+      ),
+    );
+    expect(Number(cr.CR)).toBe(300000);
+
+    // BR-INC-03: once worked out, never again and the target is closed
+    expect((await runDueIncentives(t.db, { now })).some((x) => x.serno === tg.serno)).toBe(false);
+    expect((await fin.post(`${url}/incentive`, {})).json().ruleId).toBe('BR-INC-03');
+    const cur = (await fin.get(url)).json();
+    r = await fin.put(url, {
+      date: '2026-07-31',
+      rowVer: cur.rowVer,
+      lines: [{ customerCode: '912-351', qty: '900' }],
+    });
+    expect(r.json().ruleId).toBe('BR-INC-03');
   });
 });

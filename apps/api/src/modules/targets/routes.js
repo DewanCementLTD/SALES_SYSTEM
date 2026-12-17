@@ -32,8 +32,24 @@ const zHeader = z.object({
   lineCount: z.number(),
   createdBy: zN,
   createdOn: z.date().nullable(),
+  incentiveStatus: z.enum(['POSTED', 'NONE', 'FAILED']).nullable(),
+  incentiveRunOn: zN,
+  incentiveError: zN,
 });
 const zQtys = { qty: z.string(), additionQty: zN, specialQty: zN };
+const zRates = {
+  rate: zN,
+  additionRate: zN,
+  specialRate: zN,
+  incentivePaid: zN,
+  incentiveNoteSrlNo: zN,
+};
+const zIncentive = z.object({
+  tiers: z.array(
+    z.object({ tier: z.string(), qty: z.string(), rate: z.string(), amount: z.string() }),
+  ),
+  amount: z.string(),
+});
 const zTarget = zHeader.extend({
   lines: z.array(
     z.object({
@@ -41,7 +57,45 @@ const zTarget = zHeader.extend({
       customerCode: z.string(),
       customerName: zN,
       ...zQtys,
+      ...zRates,
       areas: z.array(z.object({ lnkno: z.number(), areaCd: z.number(), cityName: zN, ...zQtys })),
+    }),
+  ),
+});
+const zPctN = z.string().nullable();
+const zAchievement = z.object({
+  serno: z.string(),
+  month: z.string(),
+  from: z.string(),
+  to: z.string(),
+  basis: z.enum(['DO', 'INVOICE']),
+  qty: z.string(),
+  achievedTon: z.string(),
+  pct: zPctN,
+  incentive: z.string(),
+  incentiveStatus: zHeader.shape.incentiveStatus,
+  incentiveRunOn: zN,
+  incentiveError: zN,
+  lines: z.array(
+    z.object({
+      customerCode: z.string(),
+      customerName: zN,
+      ...zQtys,
+      achievedTon: z.string(),
+      pct: zPctN,
+      pctAddition: zPctN,
+      pctSpecial: zPctN,
+      ...zRates,
+      incentive: zIncentive,
+      areas: z.array(
+        z.object({
+          areaCd: z.number(),
+          cityName: zN,
+          qty: z.string(),
+          achievedTon: z.string(),
+          pct: zPctN,
+        }),
+      ),
     }),
   ),
 });
@@ -207,7 +261,6 @@ export default async function targetRoutes(app) {
       ),
   );
 
-  const zPctN = z.string().nullable();
   app.get(
     '/targets/:brnch/:serno/achievement',
     {
@@ -218,36 +271,7 @@ export default async function targetRoutes(app) {
           'Tons of the month (DOs issued, or invoiced — setting TARGET_ACHIEVEMENT_BASIS) vs target / addition / special per customer and city (BR-INC-02)',
         params: zParams,
         response: {
-          200: z.object({
-            serno: z.string(),
-            month: z.string(),
-            from: z.string(),
-            to: z.string(),
-            basis: z.enum(['DO', 'INVOICE']),
-            qty: z.string(),
-            achievedTon: z.string(),
-            pct: zPctN,
-            lines: z.array(
-              z.object({
-                customerCode: z.string(),
-                customerName: zN,
-                ...zQtys,
-                achievedTon: z.string(),
-                pct: zPctN,
-                pctAddition: zPctN,
-                pctSpecial: zPctN,
-                areas: z.array(
-                  z.object({
-                    areaCd: z.number(),
-                    cityName: zN,
-                    qty: z.string(),
-                    achievedTon: z.string(),
-                    pct: zPctN,
-                  }),
-                ),
-              }),
-            ),
-          }),
+          200: zAchievement,
         },
       },
     },
@@ -255,6 +279,25 @@ export default async function targetRoutes(app) {
       app.db.read(
         (tx) => svc.achievement(tx, request.params.brnch, request.params.serno),
         request.txOpts('targets.achievement'),
+      ),
+  );
+
+  app.post(
+    '/targets/:brnch/:serno/incentive',
+    {
+      config: { permission: P.incentive.commit },
+      schema: {
+        tags,
+        summary:
+          'BR-INC-06: work out the target incentive now (the worker does it after the month ends; use this after a FAILED run) — posts one credit note per customer that earned one → the achievement',
+        params: zParams,
+        response: { 200: zAchievement },
+      },
+    },
+    async (request) =>
+      app.db.withTx(
+        (tx) => svc.runIncentive(tx, actor(request), request.params.brnch, request.params.serno),
+        request.txOpts('targets.incentive'),
       ),
   );
 }

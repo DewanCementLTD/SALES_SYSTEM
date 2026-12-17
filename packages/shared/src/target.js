@@ -3,11 +3,11 @@
 // (TARGET_CUST: QTY target, QTY2 addition, QTY3 special — names from the spec, OPEN: Hattar's data
 // fills QTY3 on customer lines but QTY2 on area lines with the same ×1.3 figure) and optionally
 // per city (TARGET_CUST_AREA, AREA_CD = city legacy code). Slab sheets (TARGET_PERC_MST/DTL) map
-// an achievement % to an amount for normal, special and addition targets. How a slab turns into
-// an incentive amount is not settled yet (OPEN: per ton or lump sum, which slabs combine), so the
-// run into credit notes (type 010) is not built.
+// an achievement % to an amount for normal, special and addition targets (legacy, kept as is).
+// Target incentive (BR-INC-06, user 17 Dec 2026): each customer line carries Rs per ton for the
+// normal, addition and special target; see targetIncentive.
 import { z } from 'zod';
-import { dec } from './money.js';
+import { dec, moneyStr, roundMoney } from './money.js';
 import { zIsoDate } from './validators.js';
 
 const zTons = z
@@ -15,6 +15,12 @@ const zTons = z
   .trim()
   .regex(/^\d{1,9}(\.\d{1,3})?$/, 'Tons: a number with up to 3 decimals');
 const zOptTons = zTons.nullable().optional();
+const zOptRate = z
+  .string()
+  .trim()
+  .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Rate: Rs per ton with up to 2 decimals')
+  .nullable()
+  .optional();
 
 export const zTargetMonth = z
   .string()
@@ -31,6 +37,9 @@ const zLine = z.object({
   qty: zTons,
   additionQty: zOptTons,
   specialQty: zOptTons,
+  rate: zOptRate, // BR-INC-06: Rs per ton once the normal target is reached
+  additionRate: zOptRate,
+  specialRate: zOptRate,
   areas: z.array(zArea).max(50).optional(),
 });
 
@@ -72,6 +81,38 @@ export function achievementPct(invoicedTon, targetTon) {
     .times(100)
     .toDecimalPlaces(1)
     .toFixed(1);
+}
+
+export const INCENTIVE_TIERS = Object.freeze({
+  NORMAL: 'Normal',
+  ADDITION: 'Addition',
+  SPECIAL: 'Special',
+});
+
+/**
+ * BR-INC-06: target incentive of one customer line. Every target reached (achieved ≥ its qty > 0)
+ * that has a rate pays rate × all tons achieved in the month; the tiers are added together.
+ * @param {{ achievedTon: any, qty: any, additionQty?: any, specialQty?: any, rate?: any,
+ *   additionRate?: any, specialRate?: any }} l
+ * @returns {{ tiers: Array<{ tier: string, qty: string, rate: string, amount: string }>, amount: string }}
+ */
+export function targetIncentive(l) {
+  const got = dec(l.achievedTon ?? 0);
+  const tiers = [];
+  let sum = dec(0);
+  for (const [tier, qty, rate] of [
+    ['NORMAL', l.qty, l.rate],
+    ['ADDITION', l.additionQty, l.additionRate],
+    ['SPECIAL', l.specialQty, l.specialRate],
+  ]) {
+    const q = dec(qty ?? 0);
+    const r = dec(rate ?? 0);
+    if (q.lte(0) || r.lte(0) || got.lt(q)) continue;
+    const amount = roundMoney(got.times(r));
+    sum = sum.plus(amount);
+    tiers.push({ tier, qty: q.toFixed(3), rate: r.toFixed(2), amount: moneyStr(amount) });
+  }
+  return { tiers, amount: moneyStr(sum) };
 }
 
 /** First and last day (ISO) of a YYYYMM month. */

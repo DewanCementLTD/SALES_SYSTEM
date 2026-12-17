@@ -1,16 +1,18 @@
 'use client';
 
 // One target (TASKS P4-04, BR-INC-02): achievement of the month per customer (target, addition,
-// special) and per city, from the invoices of that month.
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronRight, Pencil, Target } from 'lucide-react';
+// special) and per city, from the DOs (or invoices) of that month, and the target incentive
+// (BR-INC-06): earned so far, posted at month end, or a failed run to repeat.
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronDown, ChevronRight, Loader2, Pencil, Target } from 'lucide-react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { Fragment, useState } from 'react';
+import { toast } from 'sonner';
 import { PageHeader, ProblemAlert, Section } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
-import { fmtDate, fmtQty } from '@/lib/format';
+import { fmtDate, fmtPKR, fmtQty } from '@/lib/format';
 import { useSession } from '@/lib/session';
 import { cn } from '@/lib/utils';
 
@@ -41,6 +43,26 @@ export default function TargetPage() {
   });
   const tg = t.data;
   const ach = a.data;
+  const qc = useQueryClient();
+  const [running, setRunning] = useState(false);
+  const [runError, setRunError] = useState(null);
+  const closed = tg?.incentiveStatus === 'POSTED' || tg?.incentiveStatus === 'NONE';
+  const paid = (ach?.lines ?? [])
+    .reduce((sum, l) => sum + Number(l.incentivePaid ?? 0), 0)
+    .toFixed(2);
+  const runNow = async () => {
+    setRunning(true);
+    setRunError(null);
+    try {
+      await api(`/targets/${brnch}/${serno}/incentive`, { method: 'POST', body: {} });
+      toast.success('Target incentive worked out');
+      await qc.invalidateQueries({ queryKey: ['targets'] });
+    } catch (e) {
+      setRunError(e);
+    } finally {
+      setRunning(false);
+    }
+  };
   return (
     <>
       <PageHeader
@@ -59,6 +81,7 @@ export default function TargetPage() {
         actions={
           tg &&
           !tg.customerCode &&
+          !closed &&
           s.can('target.update') && (
             <Button variant="outline" asChild>
               <Link href={`/accounts/targets/${brnch}/${serno}/edit`}>
@@ -68,7 +91,36 @@ export default function TargetPage() {
           )
         }
       />
-      <ProblemAlert error={t.error ?? a.error} className="mb-3" />
+      <ProblemAlert error={t.error ?? a.error ?? runError} className="mb-3" />
+      {ach && ach.incentive !== undefined && (
+        <Section title="Incentive (Rs per ton, BR-INC-06)" className="mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            {ach.incentiveStatus === 'POSTED' ? (
+              <p>
+                Posted on {fmtDate(ach.incentiveRunOn)} as credit notes to the customers&apos;
+                ledgers: <span className="font-semibold tabular-nums">{fmtPKR(paid)}</span>
+              </p>
+            ) : ach.incentiveStatus === 'NONE' ? (
+              <p>Worked out on {fmtDate(ach.incentiveRunOn)}: no customer reached a target.</p>
+            ) : ach.incentiveStatus === 'FAILED' ? (
+              <p className="text-danger" role="alert">
+                The month-end run failed on {fmtDate(ach.incentiveRunOn)}: {ach.incentiveError}
+              </p>
+            ) : (
+              <p>
+                Earned so far:{' '}
+                <span className="font-semibold tabular-nums">{fmtPKR(ach.incentive)}</span>. Posted
+                to the ledgers automatically after {fmtDate(ach.to)}.
+              </p>
+            )}
+            {ach.incentiveStatus === 'FAILED' && s.can('incentive.commit') && (
+              <Button onClick={runNow} disabled={running}>
+                {running && <Loader2 className="size-4 animate-spin" />} Run incentive again
+              </Button>
+            )}
+          </div>
+        </Section>
+      )}
       {ach && (
         <Section
           title={`Achievement (${ach.basis === 'INVOICE' ? 'invoiced' : 'DOs issued'}) ${fmtDate(ach.from)} – ${fmtDate(ach.to)}: ${fmtQty(ach.achievedTon)} of ${fmtQty(ach.qty)} t`}
@@ -87,6 +139,7 @@ export default function TargetPage() {
                 <th className="py-2 text-right font-medium">%</th>
                 <th className="py-2 text-right font-medium">Special</th>
                 <th className="py-2 text-right font-medium">%</th>
+                <th className="py-2 text-right font-medium">Incentive</th>
               </tr>
             </thead>
             <tbody>
@@ -129,6 +182,27 @@ export default function TargetPage() {
                     <td className="py-2 text-right">
                       <Pct v={l.pctSpecial} />
                     </td>
+                    <td
+                      className="py-2 text-right tabular-nums"
+                      title={l.incentive.tiers
+                        .map((x) => `${x.tier.toLowerCase()} ${x.rate}/t = ${x.amount}`)
+                        .join(' + ')}
+                    >
+                      {l.incentivePaid !== null ? (
+                        l.incentiveNoteSrlNo ? (
+                          <Link
+                            className="underline"
+                            href={`/accounts/notes/${brnch}/C/${l.incentiveNoteSrlNo}`}
+                          >
+                            {fmtPKR(l.incentivePaid)}
+                          </Link>
+                        ) : (
+                          fmtPKR(l.incentivePaid)
+                        )
+                      ) : (
+                        fmtPKR(l.incentive.amount)
+                      )}
+                    </td>
                   </tr>
                   {open[l.customerCode] &&
                     l.areas.map((x) => (
@@ -141,7 +215,7 @@ export default function TargetPage() {
                         <td className="py-1.5 text-right">
                           <Pct v={x.pct} />
                         </td>
-                        <td colSpan={4} />
+                        <td colSpan={5} />
                       </tr>
                     ))}
                 </Fragment>

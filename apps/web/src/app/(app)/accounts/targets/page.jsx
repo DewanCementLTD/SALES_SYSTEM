@@ -292,7 +292,7 @@ export default function TargetsPage() {
       <PageHeader
         icon={Target}
         title="Targets"
-        subtitle="Monthly targets per customer, achievement from the invoices, and incentive slab sheets."
+        subtitle="Monthly targets per customer, achievement from the DOs issued, incentive posted after the month, and slab sheets."
         crumbs={[{ label: 'Accounts' }, { label: 'Targets' }]}
         actions={
           s.can('target.update') && (

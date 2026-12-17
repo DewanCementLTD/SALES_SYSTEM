@@ -74,6 +74,15 @@ const DEFS = [
       'What counts towards a monthly target: DO (tons of DOs issued in the month, not cancelled) or INVOICE (invoiced tons)',
   },
   {
+    key: 'NOTE_TYPE_TARGET_INC',
+    def: '010',
+    type: 'STRING',
+    rule: 'BR-INC-06',
+    descr:
+      'Credit note type of the monthly target incentive (Hattar 010 TARGET INCENTIVE; Karachi 010 is FREIGHT: 008 by migration 029, to confirm)',
+    perBranch: true,
+  },
+  {
     key: 'INVOICE_QTY_BASIS',
     def: 'NET_WEIGHT',
     type: 'STRING',
