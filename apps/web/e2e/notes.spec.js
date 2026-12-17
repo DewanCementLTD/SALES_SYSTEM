@@ -163,8 +163,6 @@ test('P4-04: monthly target → achievement page; slab sheets tab', async ({ pag
     .click();
   await page.getByLabel('Target (t)').fill('500');
   await page.getByLabel('Special (t)').fill('650');
-  await page.getByLabel('Normal Rs/t').fill('100');
-  await page.getByLabel('Special Rs/t').fill('150');
   await page.screenshot({ path: `${SHOTS}/46-target-new.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save target' }).click();
   await expect(page.getByRole('heading', { level: 1, name: /^Target \d+ · 203001/ })).toBeVisible();

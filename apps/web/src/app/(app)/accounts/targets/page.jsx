@@ -1,8 +1,8 @@
 'use client';
 
 // Accounts › Targets (PRD 4.13, TASKS P4-04, BR-INC-02): monthly targets with achievement, and the
-// incentive slab sheets (achievement % → amount per target kind). Turning slabs into target
-// incentive credit notes (type 010) waits for the calculation rule (OPEN).
+// incentive slab sheets (achievement % → Rs per ton per target kind). The latest sheet of a month
+// sets the target incentive (BR-INC-06), posted as credit notes after the month ends.
 import { SLAB_KINDS, businessDate, zSlabSheet } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Target, Trash2 } from 'lucide-react';
@@ -107,7 +107,8 @@ function NewSlabSheetDialog({ open, onOpenChange, onDone }) {
           <DialogHeader>
             <DialogTitle>New incentive slab sheet</DialogTitle>
             <DialogDescription>
-              Achievement % reached → incentive amount, per kind of target, for one target month.
+              Achievement % reached → incentive in Rs per ton (on all tons of the month), per kind
+              of target, for one target month. The latest sheet of a month counts.
             </DialogDescription>
           </DialogHeader>
           <div className="my-4 space-y-3">
@@ -178,7 +179,7 @@ function NewSlabSheetDialog({ open, onOpenChange, onDone }) {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor={`ss-a-${i}`}>Amount</Label>
+                  <Label htmlFor={`ss-a-${i}`}>Rs per ton</Label>
                   <Input
                     id={`ss-a-${i}`}
                     inputMode="decimal"
@@ -228,8 +229,8 @@ function SlabSheets() {
     <>
       <div className="mb-3 flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          Achievement % → incentive amount. The run into target incentive credit notes (type 010)
-          comes once the calculation is confirmed.
+          Achievement % → incentive in Rs per ton. After the month ends the latest sheet of that
+          month is applied to the month&apos;s target and posted to the customers&apos; ledgers.
         </p>
         {s.can('target.update') && (
           <Button size="sm" onClick={() => setOpen(true)}>
@@ -252,7 +253,9 @@ function SlabSheets() {
                   <tr key={i} className="border-t">
                     <td className="py-1">{SLAB_KINDS[x.kind] ?? 'Other (old column)'}</td>
                     <td className="py-1 text-right tabular-nums">≥ {x.pct ?? '—'}%</td>
-                    <td className="py-1 text-right tabular-nums">{x.amount ?? '—'}</td>
+                    <td className="py-1 text-right tabular-nums">
+                      {x.amount ? `Rs ${x.amount}/t` : '—'}
+                    </td>
                   </tr>
                 ))}
               </tbody>

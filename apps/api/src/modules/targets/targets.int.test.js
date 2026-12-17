@@ -271,7 +271,7 @@ describe('targets (P4-04)', () => {
       [b, '300.000', '60.0'],
     ]);
   });
-  it('BR-INC-06: after the month the worker posts the target incentive (rate × tons, tiers added) to the ledger, once', async () => {
+  it('BR-INC-06: after the month the worker posts the slab-sheet incentive (rate × all tons, targets added) to the ledger, once', async () => {
     t.clock.set('2026-08-15T05:00:00Z');
     const sm = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] });
     await t.db.withTx(async (tx) => {
@@ -297,26 +297,36 @@ describe('targets (P4-04)', () => {
           qty: '1000',
           additionQty: '1100',
           specialQty: '2000',
-          rate: '100',
-          additionRate: '150',
-          specialRate: '200',
         },
-        { customerCode: '102-04', qty: '500', rate: '50' },
+        { customerCode: '102-04', qty: '500' },
       ],
     });
     expect(r.statusCode, r.body).toBe(201);
     const tg = r.json();
-    expect(tg.lines[0]).toMatchObject({
-      rate: '100.00',
-      additionRate: '150.00',
-      specialRate: '200.00',
-    });
     const url = `/api/v1/targets/1/${tg.serno}`;
-
-    // during the month: the incentive so far shows, nothing is posted
     let ach = (await sm.get(`${url}/achievement`)).json();
-    expect(ach.lines[0].incentive).toMatchObject({ amount: '300000.00' }); // 1200 × (100 + 150)
-    expect(ach).toMatchObject({ incentive: '300000.00', incentiveStatus: null });
+    expect(ach).toMatchObject({ slabSheet: null, incentive: '0.00' }); // no slab sheet yet
+
+    const slabs = (rows) =>
+      sm.post('/api/v1/targets/slabs', { month: '202608', date: '2026-07-31', slabs: rows });
+    expect((await slabs([{ kind: 'NORMAL', pct: '100', amount: '1' }])).statusCode).toBe(201);
+    r = await slabs([
+      { kind: 'NORMAL', pct: '100', amount: '100' },
+      { kind: 'NORMAL', pct: '120', amount: '110' },
+      { kind: 'ADDITION', pct: '100', amount: '150' },
+      { kind: 'SPECIAL', pct: '100', amount: '200' },
+    ]);
+    expect(r.statusCode, r.body).toBe(201);
+    const sheet = r.json().percId;
+
+    // during the month: the incentive so far shows from the latest sheet, nothing is posted
+    ach = (await sm.get(`${url}/achievement`)).json();
+    // 1200 t: normal 120% → 110/t, addition 109.1% → 150/t, special 60% → nothing
+    expect(ach.lines[0].incentive.tiers.map((x) => [x.tier, x.slabPct, x.amount])).toEqual([
+      ['NORMAL', '120', '132000.00'],
+      ['ADDITION', '100', '180000.00'],
+    ]);
+    expect(ach).toMatchObject({ slabSheet: sheet, incentive: '312000.00', incentiveStatus: null });
     r = await sm.post(`${url}/incentive`, {});
     expect(r.json().ruleId).toBe('BR-INC-06'); // month not over
 
@@ -328,13 +338,13 @@ describe('targets (P4-04)', () => {
     ach = (await fin.get(`${url}/achievement`)).json();
     expect(ach).toMatchObject({ incentiveStatus: 'POSTED', incentiveRunOn: '2026-09-01' });
     const [l1, l2] = ach.lines;
-    expect(l1).toMatchObject({ incentivePaid: '300000.00' });
+    expect(l1).toMatchObject({ incentivePaid: '312000.00' });
     expect(l2).toMatchObject({ incentivePaid: '0.00', incentiveNoteSrlNo: null });
     const note = (await fin.get(`/api/v1/notes/1/C/${l1.incentiveNoteSrlNo}`)).json();
     expect(note).toMatchObject({
       status: 'POSTED',
       customerCode: '912-351',
-      net: '300000.00',
+      net: '312000.00',
       noteType: '008', // Karachi (migration 029)
     });
     const cr = await t.db.read((tx) =>
@@ -344,7 +354,7 @@ describe('targets (P4-04)', () => {
         { n: l1.incentiveNoteSrlNo },
       ),
     );
-    expect(Number(cr.CR)).toBe(300000);
+    expect(Number(cr.CR)).toBe(312000);
 
     // BR-INC-03: once worked out, never again and the target is closed
     expect((await runDueIncentives(t.db, { now })).some((x) => x.serno === tg.serno)).toBe(false);
@@ -356,5 +366,11 @@ describe('targets (P4-04)', () => {
       lines: [{ customerCode: '912-351', qty: '900' }],
     });
     expect(r.json().ruleId).toBe('BR-INC-03');
+    r = await fin.post('/api/v1/targets/slabs', {
+      month: '202608',
+      date: '2026-08-31',
+      slabs: [{ kind: 'NORMAL', pct: '100', amount: '999' }],
+    });
+    expect(r.json().ruleId).toBe('BR-INC-03'); // the paid month keeps its sheet
   });
 });

@@ -93,7 +93,7 @@ export default function TargetPage() {
       />
       <ProblemAlert error={t.error ?? a.error ?? runError} className="mb-3" />
       {ach && ach.incentive !== undefined && (
-        <Section title="Incentive (Rs per ton, BR-INC-06)" className="mb-4">
+        <Section title="Incentive (slab sheet, Rs per ton)" className="mb-4">
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             {ach.incentiveStatus === 'POSTED' ? (
               <p>
@@ -108,6 +108,9 @@ export default function TargetPage() {
               </p>
             ) : (
               <p>
+                {ach.slabSheet
+                  ? `Slab sheet #${ach.slabSheet}. `
+                  : 'No slab sheet for this month yet. '}
                 Earned so far:{' '}
                 <span className="font-semibold tabular-nums">{fmtPKR(ach.incentive)}</span>. Posted
                 to the ledgers automatically after {fmtDate(ach.to)}.
@@ -185,7 +188,10 @@ export default function TargetPage() {
                     <td
                       className="py-2 text-right tabular-nums"
                       title={l.incentive.tiers
-                        .map((x) => `${x.tier.toLowerCase()} ${x.rate}/t = ${x.amount}`)
+                        .map(
+                          (x) =>
+                            `${x.tier.toLowerCase()} ≥${x.slabPct}%: ${x.rate}/t = ${x.amount}`,
+                        )
                         .join(' + ')}
                     >
                       {l.incentivePaid !== null ? (

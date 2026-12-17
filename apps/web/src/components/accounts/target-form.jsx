@@ -1,8 +1,7 @@
 'use client';
 
 // Monthly target form (TASKS P4-04, BR-INC-02): month, date, working days, and per customer the
-// target, addition and special tons, and the incentive in Rs per ton paid for each target reached
-// (BR-INC-06). Used for a new target and to change one (lines are updated
+// target, addition and special tons. Used for a new target and to change one (lines are updated
 // or added, never removed: set 0). City lines are kept as they are (Excel import to come).
 import { businessDate, decOr, zTargetCreate, zTargetUpdate } from '@dcl/shared';
 import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
@@ -18,17 +17,7 @@ import { api } from '@/lib/api';
 import { fmtQty } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
-const blank = () => ({
-  customer: null,
-  qty: '',
-  additionQty: '',
-  specialQty: '',
-  rate: '',
-  additionRate: '',
-  specialRate: '',
-  locked: false,
-});
-const num = (v) => (v ? String(Number(v)) : '');
+const blank = () => ({ customer: null, qty: '', additionQty: '', specialQty: '', locked: false });
 
 /** @param {{ target?: any }} p  existing target to change, or none for a new one */
 export function TargetForm({ target }) {
@@ -52,9 +41,6 @@ export function TargetForm({ target }) {
           qty: String(Number(l.qty)),
           additionQty: l.additionQty ? String(Number(l.additionQty)) : '',
           specialQty: l.specialQty ? String(Number(l.specialQty)) : '',
-          rate: num(l.rate),
-          additionRate: num(l.additionRate),
-          specialRate: num(l.specialRate),
           locked: true, // existing line: customer fixed, figures editable
         }))
       : [blank()],
@@ -79,9 +65,6 @@ export function TargetForm({ target }) {
           qty: l.qty,
           additionQty: l.additionQty || null,
           specialQty: l.specialQty || null,
-          rate: l.rate || null,
-          additionRate: l.additionRate || null,
-          specialRate: l.specialRate || null,
         })),
     };
     const parsed = (target ? zTargetUpdate : zTargetCreate).safeParse(body);
@@ -175,11 +158,8 @@ export function TargetForm({ target }) {
       >
         <div className="space-y-2">
           {lines.map((l, i) => (
-            <div
-              key={i}
-              className="grid items-end gap-2 sm:grid-cols-3 lg:grid-cols-[1fr_repeat(6,100px)_auto]"
-            >
-              <div className="space-y-1 sm:col-span-3 lg:col-span-1">
+            <div key={i} className="grid items-end gap-2 lg:grid-cols-[1fr_130px_130px_130px_auto]">
+              <div className="space-y-1">
                 <Label htmlFor={`tl-c-${i}`}>Customer {i + 1}</Label>
                 {l.locked ? (
                   <div
@@ -203,9 +183,6 @@ export function TargetForm({ target }) {
                 ['qty', 'Target (t)'],
                 ['additionQty', 'Addition (t)'],
                 ['specialQty', 'Special (t)'],
-                ['rate', 'Normal Rs/t'],
-                ['additionRate', 'Addition Rs/t'],
-                ['specialRate', 'Special Rs/t'],
               ].map(([k, label]) => (
                 <div key={k} className="space-y-1">
                   <Label htmlFor={`tl-${k}-${i}`}>{label}</Label>
@@ -237,9 +214,9 @@ export function TargetForm({ target }) {
           </p>
         )}
         <p className="mt-2 text-xs text-muted-foreground">
-          Incentive (Rs per ton): each target reached pays its rate on all tons of the month, the
-          rates added together. After the month ends it is posted to the customer&apos;s ledger as a
-          credit note.
+          Incentive comes from the slab sheet of this month (Targets › Slab sheets): the slab
+          reached on each target pays its Rs per ton on all tons of the month, posted to the
+          customer&apos;s ledger after the month ends.
         </p>
       </Section>
       <div className="flex justify-end">

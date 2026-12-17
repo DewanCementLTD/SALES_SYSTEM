@@ -4,9 +4,11 @@
 // header per customer, CUSTM set) are shown as they are. Line ids (TARGET_CUST.SERNO,
 // TARGET_CUST_AREA.LNKNO) continue the branch maximum while the TGT counter row is locked by the
 // same transaction. Lines are never deleted: an update changes figures or adds lines.
-// BR-INC-06: customer lines carry Rs per ton for the normal / addition / special target; once the
-// month is over the worker (runDueIncentives) posts one credit note per customer that earned an
-// incentive (NOTE_TYPE_TARGET_INC) to both ledgers, and the target is then closed for changes.
+// BR-INC-06: the slab sheet of the target month (latest one) gives a rate in Rs per ton per
+// achievement % for the normal / addition / special target; once the month is over the worker
+// (runDueIncentives) posts one credit note per customer that earned an incentive
+// (NOTE_TYPE_TARGET_INC) to both ledgers, and the target is then closed for changes. Only targets
+// entered in this system (CREATED_ON set) — legacy Hattar months are never paid again.
 import {
   INCENTIVE_TIERS,
   achievementPct,
@@ -16,8 +18,8 @@ import {
   moneyStr,
   monthRange,
   qtyStr,
+  slabIncentive,
   slabsOfRow,
-  targetIncentive,
 } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
@@ -91,8 +93,8 @@ export async function getTarget(tx, brnch, serno, { forUpdate = false } = {}) {
   const h = await tx.one(`SELECT ${COLS} FROM ${FROM} WHERE t.BRNCH = :b AND t.SERNO = :n`, k);
   if (!h) throw Errors.notFound(`Target ${serno}`);
   const lines = await tx.many(
-    `SELECT l.SERNO, l.CUST_ID, c.CUSTOMER_NAME, l.QTY, l.QTY2, l.QTY3, l.INC_RATE, l.ADD_INC_RATE,
-            l.SPC_INC_RATE, l.INC_AMOUNT, l.INC_NOTE_SRL
+    `SELECT l.SERNO, l.CUST_ID, c.CUSTOMER_NAME, l.QTY, l.QTY2, l.QTY3, l.INC_AMOUNT,
+            l.INC_NOTE_SRL
        FROM TARGET_CUST l LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = l.BRNCH AND c.CUSTOMER_CODE = l.CUST_ID
       WHERE l.BRNCH = :b AND l.TRG_NO = :n ORDER BY l.SERNO`,
     k,
@@ -113,9 +115,6 @@ export async function getTarget(tx, brnch, serno, { forUpdate = false } = {}) {
       qty: tons(l.QTY) ?? '0.000',
       additionQty: tons(l.QTY2),
       specialQty: tons(l.QTY3),
-      rate: money(l.INC_RATE),
-      additionRate: money(l.ADD_INC_RATE),
-      specialRate: money(l.SPC_INC_RATE),
       incentivePaid: money(l.INC_AMOUNT),
       incentiveNoteSrlNo: l.INC_NOTE_SRL === null ? null : String(l.INC_NOTE_SRL),
       areas: areas
@@ -163,24 +162,21 @@ async function writeLines(tx, brnch, serno, lines) {
   let lnk = Number(ids.A);
   for (const l of lines) {
     const q = { q: l.qty, q2: l.additionQty ?? null, q3: l.specialQty ?? null };
-    const r = { r1: l.rate ?? null, r2: l.additionRate ?? null, r3: l.specialRate ?? null };
     const old = await tx.one(
       'SELECT SERNO FROM TARGET_CUST WHERE BRNCH = :b AND TRG_NO = :n AND CUST_ID = :c',
       { b: brnch, n: serno, c: l.customerCode },
     );
     if (old)
       await tx.exec(
-        `UPDATE TARGET_CUST SET QTY = :q, QTY2 = :q2, QTY3 = :q3, INC_RATE = :r1, ADD_INC_RATE = :r2,
-           SPC_INC_RATE = :r3 WHERE BRNCH = :b AND SERNO = :id AND TRG_NO = :n`,
-        { ...q, ...r, b: brnch, id: old.SERNO, n: serno },
+        'UPDATE TARGET_CUST SET QTY = :q, QTY2 = :q2, QTY3 = :q3 WHERE BRNCH = :b AND SERNO = :id AND TRG_NO = :n',
+        { ...q, b: brnch, id: old.SERNO, n: serno },
       );
     else {
       lineId += 1;
       await tx.exec(
-        `INSERT INTO TARGET_CUST (TRG_NO, SERNO, CUST_ID, QTY, QTY2, QTY3, INC_RATE, ADD_INC_RATE,
-           SPC_INC_RATE, COMPC, BRNCH)
-         VALUES (:n, :id, :c, :q, :q2, :q3, :r1, :r2, :r3, 1, :b)`,
-        { ...q, ...r, n: serno, id: lineId, c: l.customerCode, b: brnch },
+        `INSERT INTO TARGET_CUST (TRG_NO, SERNO, CUST_ID, QTY, QTY2, QTY3, COMPC, BRNCH)
+         VALUES (:n, :id, :c, :q, :q2, :q3, 1, :b)`,
+        { ...q, n: serno, id: lineId, c: l.customerCode, b: brnch },
       );
     }
     const custLine = old ? Number(old.SERNO) : lineId;
@@ -329,6 +325,7 @@ export async function achievement(tx, brnch, serno) {
            ) x GROUP BY x.CUSTOMER_CODE, x.DEST_AREA`,
           { b: brnch, f: from, t: to },
         );
+  const sheet = await slabSheetOf(tx, brnch, t.month);
   const byCust = new Map();
   const byArea = new Map();
   for (const r of rows) {
@@ -348,10 +345,7 @@ export async function achievement(tx, brnch, serno) {
       pct: achievementPct(inv, l.qty),
       pctAddition: l.additionQty ? achievementPct(inv, l.additionQty) : null,
       pctSpecial: l.specialQty ? achievementPct(inv, l.specialQty) : null,
-      rate: l.rate,
-      additionRate: l.additionRate,
-      specialRate: l.specialRate,
-      incentive: targetIncentive({ ...l, achievedTon: inv }), // BR-INC-06, so far this month
+      incentive: slabIncentive({ ...l, achievedTon: inv }, sheet?.slabs ?? []), // BR-INC-06, so far
       incentivePaid: l.incentivePaid,
       incentiveNoteSrlNo: l.incentiveNoteSrlNo,
       areas: l.areas.map((a) => {
@@ -377,6 +371,7 @@ export async function achievement(tx, brnch, serno) {
     qty: qtyStr(tgt),
     achievedTon: qtyStr(inv),
     pct: achievementPct(inv, tgt),
+    slabSheet: sheet?.percId ?? null,
     incentive: moneyStr(lines.reduce((s, l) => s.plus(dec(l.incentive.amount)), dec(0))),
     incentiveStatus: t.incentiveStatus,
     incentiveRunOn: t.incentiveRunOn,
@@ -393,14 +388,17 @@ export const incentiveTag = (serno) => `TGT ${serno}`;
 
 /**
  * BR-INC-06: once the target month is over, post one credit note per customer that earned an
- * incentive (rate × tons achieved, per target reached, added together) to both ledgers at once,
+ * incentive (slab rate × tons achieved, per target reached, added together) to both ledgers at once,
  * and close the target (INC_STATUS POSTED, or NONE when nobody earned anything). Runs once
  * (BR-INC-03); a FAILED run may be run again.
  */
 export async function runIncentive(tx, actor, brnch, serno) {
   const t = await getTarget(tx, brnch, serno, { forUpdate: true });
-  if (t.customerCode)
-    throw Errors.invalidState('Legacy per-customer targets have no incentive rates');
+  if (t.customerCode) throw Errors.invalidState('Legacy per-customer targets have no incentive');
+  if (!t.createdOn)
+    throw Errors.invalidState(
+      `Target ${serno} came from the old system: its incentive was paid there`,
+    );
   if (t.status === 'CANCELLED') throw Errors.invalidState(`Target ${serno} is cancelled`);
   if (t.incentiveStatus === 'POSTED' || t.incentiveStatus === 'NONE')
     throw Errors.rule(
@@ -413,6 +411,11 @@ export async function runIncentive(tx, actor, brnch, serno) {
     throw Errors.rule(
       'BR-INC-06',
       `Month ${t.month} is not over yet: the incentive is worked out after ${ach.to}`,
+    );
+  if (!ach.slabSheet)
+    throw Errors.rule(
+      'BR-INC-06',
+      `Month ${t.month} has no slab sheet: enter one under Targets › Slab sheets`,
     );
   const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_TARGET_INC')) ?? '010';
   const label = monthLabel(t.month);
@@ -430,10 +433,10 @@ export async function runIncentive(tx, actor, brnch, serno) {
           noteType,
           date: today,
           customerCode: l.customerCode,
-          remarks: `Target incentive ${label} (target ${serno}): ${l.achievedTon} t achieved`,
+          remarks: `Target incentive ${label} (target ${serno}, slab sheet ${ach.slabSheet}): ${l.achievedTon} t achieved`,
           lines: l.incentive.tiers.map((x) => ({
             particular:
-              `${INCENTIVE_TIERS[x.tier]} target ${label} ${qtyStr(l.achievedTon)}t @${x.rate}`.slice(
+              `${INCENTIVE_TIERS[x.tier]} ${x.slabPct}% ${label} ${qtyStr(l.achievedTon)}t @${x.rate}`.slice(
                 0,
                 60,
               ),
@@ -468,14 +471,15 @@ export async function runIncentive(tx, actor, brnch, serno) {
     key: key(brnch, serno),
     action: 'INCENTIVE',
     brnch,
-    newValues: { status, noteType, basis: ach.basis, paid },
+    newValues: { status, noteType, basis: ach.basis, slabSheet: ach.slabSheet, paid },
   });
   return achievement(tx, brnch, serno);
 }
 
 /**
  * Worker housekeeping (BR-INC-06): run the incentive of every monthly target whose month is over,
- * that has a rate on a line and has not been worked out. Each target in its own transaction; a
+ * that was entered in this system, whose month has a slab sheet with a rate and that has not been
+ * worked out. Each target in its own transaction; a
  * failure is kept on the target (INC_STATUS FAILED, INC_ERROR) and not retried automatically —
  * Accounts › Targets can run it again.
  * @param {{ withTx: Function, read: Function }} db
@@ -489,9 +493,12 @@ export async function runDueIncentives(db, { now, log }) {
       tx.many(
         `SELECT t.BRNCH, t.SERNO FROM TARGET_MST t
           WHERE t.CUSTM IS NULL AND NVL(t.DOC_STATUS, 'ACTIVE') <> 'CANCELLED' AND t.INC_STATUS IS NULL
+            AND t.CREATED_ON IS NOT NULL
             AND REGEXP_LIKE(t.MNTH, '^[0-9]{6}$') AND t.MNTH < :cur
-            AND EXISTS (SELECT 1 FROM TARGET_CUST l WHERE l.BRNCH = t.BRNCH AND l.TRG_NO = t.SERNO
-              AND (NVL(l.INC_RATE, 0) > 0 OR NVL(l.ADD_INC_RATE, 0) > 0 OR NVL(l.SPC_INC_RATE, 0) > 0))
+            AND EXISTS (SELECT 1 FROM TARGET_PERC_MST m JOIN TARGET_PERC_DTL d
+                  ON d.BRNCH = m.BRNCH AND d.PERC_ID = m.PERC_ID
+                WHERE m.BRNCH = t.BRNCH AND m.TAR_MNTH = t.MNTH
+                  AND (NVL(d.AMOUNT, 0) > 0 OR NVL(d.SPECIAL_AMOUNT, 0) > 0 OR NVL(d.ADDITION_AMOUNT, 0) > 0))
           ORDER BY t.MNTH, t.BRNCH`,
         { cur },
       ),
@@ -528,6 +535,22 @@ export async function runDueIncentives(db, { now, log }) {
 
 // ---- slab sheets ----
 
+/** BR-INC-06: the slab sheet of a target month (the latest entered), or null. */
+async function slabSheetOf(tx, brnch, month) {
+  const h = await tx.one(
+    `SELECT MAX(PERC_ID) AS ID FROM TARGET_PERC_MST WHERE BRNCH = :b AND TAR_MNTH = :m`,
+    { b: brnch, m: month },
+  );
+  if (!h || h.ID === null) return null;
+  const dtl = await tx.many(
+    `SELECT TAR_PERC, AMOUNT, TAR_PERC_1, TAR_PERC_2, AMOUNT_2, SEPCIAL_TAR_PERC, SPECIAL_AMOUNT,
+            ADDITION_TAR_PERC, ADDITION_AMOUNT
+       FROM TARGET_PERC_DTL WHERE BRNCH = :b AND PERC_ID = :id`,
+    { b: brnch, id: h.ID },
+  );
+  return { percId: String(h.ID), slabs: dtl.flatMap(slabsOfRow) };
+}
+
 /** Slab sheets of a branch, newest first (TARGET_PERC_MST/DTL). */
 export async function listSlabSheets(tx, brnch) {
   const heads = await tx.many(
@@ -552,6 +575,17 @@ export async function listSlabSheets(tx, brnch) {
 
 /** POST /targets/slabs: one slab sheet; each slab a TARGET_PERC_DTL row of its kind. */
 export async function createSlabSheet(tx, actor, brnch, body) {
+  // BR-INC-03: a month whose incentive has been worked out keeps the sheet it was paid on
+  const done = await tx.one(
+    `SELECT SERNO FROM TARGET_MST WHERE BRNCH = :b AND MNTH = :m AND INC_STATUS IN ('POSTED', 'NONE')
+        AND ROWNUM = 1`,
+    { b: brnch, m: body.month },
+  );
+  if (done)
+    throw Errors.rule(
+      'BR-INC-03',
+      `The incentive of month ${body.month} (target ${done.SERNO}) has been worked out: its slab sheet cannot change`,
+    );
   const id = Number(await nextNumber(tx, { brnch, year: fiscalYearOf(actor.now), docType: 'TPC' }));
   await tx.exec(
     `INSERT INTO TARGET_PERC_MST (PERC_ID, MNTH, REMARKS, TAR_MNTH, COMPC, BRNCH)

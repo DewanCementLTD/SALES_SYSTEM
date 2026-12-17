@@ -3,9 +3,9 @@
 // (TARGET_CUST: QTY target, QTY2 addition, QTY3 special — names from the spec, OPEN: Hattar's data
 // fills QTY3 on customer lines but QTY2 on area lines with the same ×1.3 figure) and optionally
 // per city (TARGET_CUST_AREA, AREA_CD = city legacy code). Slab sheets (TARGET_PERC_MST/DTL) map
-// an achievement % to an amount for normal, special and addition targets (legacy, kept as is).
-// Target incentive (BR-INC-06, user 17 Dec 2026): each customer line carries Rs per ton for the
-// normal, addition and special target; see targetIncentive.
+// an achievement % to a rate in Rs per ton for normal, special and addition targets. Target
+// incentive (BR-INC-06, user 17 Dec 2026): the slab sheet of the target month sets the rate; see
+// slabIncentive.
 import { z } from 'zod';
 import { dec, moneyStr, roundMoney } from './money.js';
 import { zIsoDate } from './validators.js';
@@ -15,12 +15,6 @@ const zTons = z
   .trim()
   .regex(/^\d{1,9}(\.\d{1,3})?$/, 'Tons: a number with up to 3 decimals');
 const zOptTons = zTons.nullable().optional();
-const zOptRate = z
-  .string()
-  .trim()
-  .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Rate: Rs per ton with up to 2 decimals')
-  .nullable()
-  .optional();
 
 export const zTargetMonth = z
   .string()
@@ -37,9 +31,6 @@ const zLine = z.object({
   qty: zTons,
   additionQty: zOptTons,
   specialQty: zOptTons,
-  rate: zOptRate, // BR-INC-06: Rs per ton once the normal target is reached
-  additionRate: zOptRate,
-  specialRate: zOptRate,
   areas: z.array(zArea).max(50).optional(),
 });
 
@@ -90,27 +81,44 @@ export const INCENTIVE_TIERS = Object.freeze({
 });
 
 /**
- * BR-INC-06: target incentive of one customer line. Every target reached (achieved ≥ its qty > 0)
- * that has a rate pays rate × all tons achieved in the month; the tiers are added together.
- * @param {{ achievedTon: any, qty: any, additionQty?: any, specialQty?: any, rate?: any,
- *   additionRate?: any, specialRate?: any }} l
- * @returns {{ tiers: Array<{ tier: string, qty: string, rate: string, amount: string }>, amount: string }}
+ * BR-INC-06: target incentive of one customer line from the month's slab sheet. For each target
+ * (normal → qty, addition → additionQty, special → specialQty) the achievement % against that
+ * target picks the highest slab of its kind reached (achievement % ≥ slab %); its rate (Rs per
+ * ton) × all tons achieved in the month is paid. The targets reached are added together.
+ * @param {{ achievedTon: any, qty: any, additionQty?: any, specialQty?: any }} l
+ * @param {Array<{ kind: string, pct: any, amount: any }>} slabs  amount = Rs per ton
+ * @returns {{ tiers: Array<{ tier: string, qty: string, slabPct: string, rate: string, amount: string }>, amount: string }}
  */
-export function targetIncentive(l) {
+export function slabIncentive(l, slabs) {
   const got = dec(l.achievedTon ?? 0);
   const tiers = [];
   let sum = dec(0);
-  for (const [tier, qty, rate] of [
-    ['NORMAL', l.qty, l.rate],
-    ['ADDITION', l.additionQty, l.additionRate],
-    ['SPECIAL', l.specialQty, l.specialRate],
+  for (const [tier, qty] of [
+    ['NORMAL', l.qty],
+    ['ADDITION', l.additionQty],
+    ['SPECIAL', l.specialQty],
   ]) {
     const q = dec(qty ?? 0);
-    const r = dec(rate ?? 0);
-    if (q.lte(0) || r.lte(0) || got.lt(q)) continue;
-    const amount = roundMoney(got.times(r));
+    if (q.lte(0)) continue;
+    const pct = got.times(100).dividedBy(q); // unrounded: 99.99% is not 100%
+    let best = null;
+    for (const s of slabs ?? []) {
+      if (s.kind !== tier || s.pct === null || s.pct === undefined) continue;
+      const sp = dec(s.pct);
+      const rate = dec(s.amount ?? 0);
+      if (rate.lte(0) || pct.lt(sp)) continue;
+      if (!best || sp.gt(best.sp)) best = { sp, rate };
+    }
+    if (!best) continue;
+    const amount = roundMoney(got.times(best.rate));
     sum = sum.plus(amount);
-    tiers.push({ tier, qty: q.toFixed(3), rate: r.toFixed(2), amount: moneyStr(amount) });
+    tiers.push({
+      tier,
+      qty: q.toFixed(3),
+      slabPct: best.sp.toString(),
+      rate: best.rate.toFixed(2),
+      amount: moneyStr(amount),
+    });
   }
   return { tiers, amount: moneyStr(sum) };
 }
@@ -146,7 +154,7 @@ export const zSlabSheet = z.object({
         amount: z
           .string()
           .trim()
-          .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Amount'),
+          .regex(/^\d{1,9}(\.\d{1,2})?$/, 'Rate: Rs per ton with up to 2 decimals'),
       }),
     )
     .min(1, 'Add at least one slab')

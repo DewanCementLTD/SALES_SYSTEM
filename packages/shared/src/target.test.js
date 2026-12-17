@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  achievementPct,
-  monthRange,
-  slabsOfRow,
-  targetIncentive,
-  zTargetCreate,
-} from './target.js';
+import { achievementPct, monthRange, slabsOfRow, slabIncentive, zTargetCreate } from './target.js';
 
 describe('targets (BR-INC-02)', () => {
   it('BR-INC-02: achievement % = invoiced ÷ target, one decimal; none without a target', () => {
@@ -54,56 +48,45 @@ describe('targets (BR-INC-02)', () => {
   });
 });
 
-describe('target incentive (BR-INC-06)', () => {
-  const line = {
-    qty: '2000',
-    additionQty: '2400',
-    specialQty: '2600',
-    rate: '100',
-    additionRate: '150',
-    specialRate: '200',
-  };
+describe('target incentive from the slab sheet (BR-INC-06)', () => {
+  const line = { qty: '2000', additionQty: '2400', specialQty: '2600' };
+  const slabs = [
+    { kind: 'NORMAL', pct: '100', amount: '100' },
+    { kind: 'NORMAL', pct: '120', amount: '120' },
+    { kind: 'ADDITION', pct: '100', amount: '50' },
+    { kind: 'SPECIAL', pct: '100', amount: '75' },
+    { kind: 'OTHER', pct: '1', amount: '999' },
+  ];
 
-  it('BR-INC-06: below the target nothing is earned', () => {
-    expect(targetIncentive({ ...line, achievedTon: '1999.999' })).toEqual({
+  it('BR-INC-06: below the lowest slab nothing is earned (99.99% is not 100%)', () => {
+    expect(slabIncentive({ ...line, achievedTon: '1999.999' }, slabs)).toEqual({
       tiers: [],
       amount: '0.00',
     });
   });
 
-  it('BR-INC-06: every target reached pays its rate on all tons of the month, added together', () => {
-    const r = targetIncentive({ ...line, achievedTon: '2500' });
-    expect(r.tiers.map((x) => [x.tier, x.amount])).toEqual([
-      ['NORMAL', '250000.00'],
-      ['ADDITION', '375000.00'],
+  it('BR-INC-06: the highest slab reached per target pays its rate on all tons; targets added', () => {
+    // 2500 t: normal 125% → 120/t, addition 104.2% → 50/t, special 96.2% → nothing
+    const r = slabIncentive({ ...line, achievedTon: '2500' }, slabs);
+    expect(r.tiers.map((x) => [x.tier, x.slabPct, x.rate, x.amount])).toEqual([
+      ['NORMAL', '120', '120.00', '300000.00'],
+      ['ADDITION', '100', '50.00', '125000.00'],
     ]);
-    expect(r.amount).toBe('625000.00');
-    expect(targetIncentive({ ...line, achievedTon: '2000' }).amount).toBe('200000.00');
+    expect(r.amount).toBe('425000.00');
+    expect(slabIncentive({ ...line, achievedTon: '2000' }, slabs).amount).toBe('200000.00');
   });
 
-  it('BR-INC-06: a target without a rate or qty pays nothing; amounts round half up to paisa', () => {
-    const r = targetIncentive({
-      achievedTon: '2600.005',
-      qty: '2000',
-      rate: '0.25',
-      additionQty: null,
-      additionRate: '150',
-      specialQty: '2600',
-      specialRate: null,
-    });
-    expect(r).toEqual({
-      tiers: [{ tier: 'NORMAL', qty: '2000.000', rate: '0.25', amount: '650.00' }],
-      amount: '650.00',
-    });
-  });
-
-  it('BR-INC-06: rates are Rs per ton with up to 2 decimals', () => {
-    const base = { month: '202612', date: '2026-11-30', lines: [{ customerCode: 'X', qty: '1' }] };
+  it('BR-INC-06: no slab sheet, no target qty or a zero rate pays nothing; paisa rounding', () => {
+    expect(slabIncentive({ ...line, achievedTon: '5000' }, []).amount).toBe('0.00');
     expect(
-      zTargetCreate.safeParse({ ...base, lines: [{ ...base.lines[0], rate: '100.50' }] }).success,
-    ).toBe(true);
+      slabIncentive({ qty: '0', achievedTon: '10' }, [{ kind: 'NORMAL', pct: '0', amount: '5' }])
+        .amount,
+    ).toBe('0.00');
     expect(
-      zTargetCreate.safeParse({ ...base, lines: [{ ...base.lines[0], rate: '1.005' }] }).success,
-    ).toBe(false);
+      slabIncentive({ qty: '100', achievedTon: '100.005' }, [
+        { kind: 'NORMAL', pct: '100', amount: '0.25' },
+        { kind: 'NORMAL', pct: '101', amount: '0' },
+      ]).amount,
+    ).toBe('25.00');
   });
 });

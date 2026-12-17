@@ -11,7 +11,7 @@ export default function NewTargetPage() {
       <PageHeader
         icon={Target}
         title="New monthly target"
-        subtitle="Target tons and incentive (Rs per ton) per customer for one month; achievement comes from the DOs issued in that month."
+        subtitle="Target tons per customer for one month; achievement comes from the DOs issued in that month, the incentive from the month's slab sheet."
         crumbs={[
           { label: 'Accounts' },
           { label: 'Targets', href: '/accounts/targets' },

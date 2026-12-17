@@ -37,16 +37,19 @@ const zHeader = z.object({
   incentiveError: zN,
 });
 const zQtys = { qty: z.string(), additionQty: zN, specialQty: zN };
-const zRates = {
-  rate: zN,
-  additionRate: zN,
-  specialRate: zN,
+const zPaid = {
   incentivePaid: zN,
   incentiveNoteSrlNo: zN,
 };
 const zIncentive = z.object({
   tiers: z.array(
-    z.object({ tier: z.string(), qty: z.string(), rate: z.string(), amount: z.string() }),
+    z.object({
+      tier: z.string(),
+      qty: z.string(),
+      slabPct: z.string(),
+      rate: z.string(),
+      amount: z.string(),
+    }),
   ),
   amount: z.string(),
 });
@@ -57,7 +60,7 @@ const zTarget = zHeader.extend({
       customerCode: z.string(),
       customerName: zN,
       ...zQtys,
-      ...zRates,
+      ...zPaid,
       areas: z.array(z.object({ lnkno: z.number(), areaCd: z.number(), cityName: zN, ...zQtys })),
     }),
   ),
@@ -72,6 +75,7 @@ const zAchievement = z.object({
   qty: z.string(),
   achievedTon: z.string(),
   pct: zPctN,
+  slabSheet: zN,
   incentive: z.string(),
   incentiveStatus: zHeader.shape.incentiveStatus,
   incentiveRunOn: zN,
@@ -85,7 +89,7 @@ const zAchievement = z.object({
       pct: zPctN,
       pctAddition: zPctN,
       pctSpecial: zPctN,
-      ...zRates,
+      ...zPaid,
       incentive: zIncentive,
       areas: z.array(
         z.object({
@@ -158,7 +162,8 @@ export default async function targetRoutes(app) {
       config: { permission: P.target.view },
       schema: {
         tags,
-        summary: 'Incentive slab sheets of my branch (achievement % → amount per target kind)',
+        summary:
+          'Incentive slab sheets of my branch (achievement % → Rs per ton per target kind, BR-INC-06)',
         response: { 200: z.object({ items: z.array(zSheet) }) },
       },
     },
@@ -176,7 +181,8 @@ export default async function targetRoutes(app) {
       config: { permission: P.target.update },
       schema: {
         tags,
-        summary: 'New incentive slab sheet for a target month (my branch)',
+        summary:
+          'New incentive slab sheet for a target month (my branch); the latest one of a month counts (BR-INC-06)',
         body: zSlabSheet,
         response: { 201: zSheet },
       },
