@@ -70,7 +70,7 @@ async function seed() {
 }
 
 describe('targets (P4-04)', () => {
-  it('BR-INC-02: monthly target with customer and city lines; achievement from invoices; update adds, never deletes', async () => {
+  it('BR-INC-02: monthly target with customer and city lines; achievement from invoices (setting INVOICE); update adds, never deletes', async () => {
     const [a, b] = await seed();
     const sm = await as({ 1: ['SALES_MANAGER'] });
     const body = {
@@ -118,23 +118,31 @@ describe('targets (P4-04)', () => {
     ]);
     expect((await sm.post('/api/v1/targets', body)).statusCode).toBe(409); // one per month
 
+    await t.db.withTx((tx) =>
+      tx.exec(
+        `INSERT INTO APP_SETTING (BRNCH, SETTING_KEY, SETTING_VALUE, VALUE_TYPE, DESCR, UPDATED_BY, UPDATED_ON)
+         VALUES (1, 'TARGET_ACHIEVEMENT_BASIS', 'INVOICE', 'STRING', 'test', 'test', SYSDATE)`,
+      ),
+    );
+
     r = await sm.get(`/api/v1/targets/1/${tg.serno}/achievement`);
     expect(r.statusCode, r.body).toBe(200);
     const ach = r.json();
     expect(ach).toMatchObject({
       from: '2026-11-01',
       to: '2026-11-30',
+      basis: 'INVOICE',
       qty: '2000.000',
-      invoicedTon: '1700.000',
+      achievedTon: '1700.000',
       pct: '85.0',
     });
     expect(ach.lines[0]).toMatchObject({
-      invoicedTon: '1700.000',
+      achievedTon: '1700.000',
       pct: '85.0',
       pctSpecial: '65.4',
       pctAddition: null,
     });
-    expect(ach.lines[0].areas.map((x) => [x.areaCd, x.invoicedTon, x.pct])).toEqual([
+    expect(ach.lines[0].areas.map((x) => [x.areaCd, x.achievedTon, x.pct])).toEqual([
       [a, '1200.000', '80.0'],
       [b, '500.000', '100.0'],
     ]);
@@ -202,5 +210,64 @@ describe('targets (P4-04)', () => {
       pct: '95',
       amount: '200',
     });
+  });
+  it('BR-INC-02: by default achievement counts DOs issued in the month (not cancelled), per city', async () => {
+    const [a, b] = await seed();
+    const sm = await as({ 1: ['SALES_MANAGER'] });
+    await t.db.withTx(async (tx) => {
+      const geo = async (c) =>
+        (
+          await tx.one(
+            `SELECT MIN(GEO_CODE) AS G FROM GEO_HIERARCHY WHERE BRNCH = 1 AND GEO_LEVEL = 4 AND LEGACY_CODE = :c`,
+            { c: String(c) },
+          )
+        ).G;
+      let no = 22799100000;
+      for (const [qty, city, status, day] of [
+        [800, a, 'ISSUED', '2030-02-05'],
+        [300, b, 'DISPATCHED', '2030-02-28'],
+        [200, a, 'CANCELLED', '2030-02-10'],
+        [999, a, 'ISSUED', '2030-01-31'], // other month
+      ]) {
+        no += 1;
+        await tx.exec(
+          `INSERT INTO DELIVERY_ORDER (DEL_ORDER_NO, DO_TYPE, BRNCH, COMPC, YEAR, CUSTOMER_CODE, ORDER_NO, SR_NO,
+             ORDER_DATE, SCHED_DATE, DO_QUANTITY, QTY_TYPE, NO_OF_BAGS, CANCEL_CODE, POST, DOC_STATUS, ROW_VER,
+             DO_RATE, DO_VALUE, PRICE_CODE, PRODUCT_CODE, DISPATCHED_TON, QR_VER, CREATED_BY, CREATED_ON, DEST_GEO_CODE)
+           VALUES (:n, 'OS', 1, 1, 2030, '912-351', 227000758, 1, :d, :d, :q, 'BAGS', 0, :cc, 'N', :st, 1,
+             1, 1, 'MRMOSDDU03', 'OPC', 0, 1, 'test', :d, :g)`,
+          {
+            n: no,
+            d: new Date(`${day}T10:00:00+05:00`),
+            q: qty,
+            cc: status === 'CANCELLED' ? 'Y' : 'N',
+            st: status,
+            g: await geo(city),
+          },
+        );
+      }
+    });
+    const r = await sm.post('/api/v1/targets', {
+      month: '203002',
+      date: '2030-01-31',
+      workDays: 24,
+      lines: [
+        {
+          customerCode: '912-351',
+          qty: '2000',
+          areas: [
+            { areaCd: a, qty: '1500' },
+            { areaCd: b, qty: '500' },
+          ],
+        },
+      ],
+    });
+    expect(r.statusCode, r.body).toBe(201);
+    const ach = (await sm.get(`/api/v1/targets/1/${r.json().serno}/achievement`)).json();
+    expect(ach).toMatchObject({ basis: 'DO', achievedTon: '1100.000', pct: '55.0' });
+    expect(ach.lines[0].areas.map((x) => [x.areaCd, x.achievedTon, x.pct])).toEqual([
+      [a, '800.000', '53.3'],
+      [b, '300.000', '60.0'],
+    ]);
   });
 });

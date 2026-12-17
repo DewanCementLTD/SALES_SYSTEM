@@ -10,7 +10,9 @@ import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
 import { paginate } from '../../lib/oracle/paginate.js';
 import { recordAudit } from '../audit/service.js';
+import { DO_STATUS_SQL } from '../do/service.js';
 import { nextNumber } from '../numbering/service.js';
+import { SettingsReader } from '../settings/service.js';
 
 const ENTITY = 'TARGET_MST';
 const key = (brnch, serno) => `${brnch}|${serno}`;
@@ -262,20 +264,38 @@ export async function updateTarget(tx, actor, brnch, serno, body) {
 }
 
 /**
- * BR-INC-02: invoiced tons of the target month (SALES_INVOICE not cancelled) per customer and per
- * city (DEST_AREA = city legacy code) against the target, addition and special figures.
+ * BR-INC-02: tons of the target month per customer and per city (city legacy code) against the
+ * target, addition and special figures. TARGET_ACHIEVEMENT_BASIS (user, 17 Dec 2026): DO = DOs
+ * issued in the month (ORDER_DATE), not cancelled — DO_QUANTITY is tons, the city is the DO's
+ * destination; INVOICE = invoiced tons (SALES_INVOICE not cancelled, by INVOICE_DATE).
  */
 export async function achievement(tx, brnch, serno) {
   const t = await getTarget(tx, brnch, serno);
   if (!t.month) throw Errors.invalidState(`Target ${serno} has no month`);
   const { from, to } = monthRange(t.month);
-  const rows = await tx.many(
-    `SELECT CUSTOMER_CODE, DEST_AREA, TO_CHAR(SUM(QTY_TON)) AS Q FROM SALES_INVOICE
-      WHERE BRNCH = :b AND STATUS <> 'CANCELLED'
-        AND INVOICE_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND INVOICE_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
-      GROUP BY CUSTOMER_CODE, DEST_AREA`,
-    { b: brnch, f: from, t: to },
-  );
+  const basis =
+    (await new SettingsReader(tx).raw(brnch, 'TARGET_ACHIEVEMENT_BASIS')) === 'INVOICE'
+      ? 'INVOICE'
+      : 'DO';
+  const rows =
+    basis === 'INVOICE'
+      ? await tx.many(
+          `SELECT CUSTOMER_CODE, DEST_AREA, TO_CHAR(SUM(QTY_TON)) AS Q FROM SALES_INVOICE
+            WHERE BRNCH = :b AND STATUS <> 'CANCELLED'
+              AND INVOICE_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND INVOICE_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+            GROUP BY CUSTOMER_CODE, DEST_AREA`,
+          { b: brnch, f: from, t: to },
+        )
+      : await tx.many(
+          `SELECT x.CUSTOMER_CODE, x.DEST_AREA, TO_CHAR(SUM(x.Q)) AS Q FROM (
+             SELECT d.CUSTOMER_CODE, NVL(g.LEGACY_CODE, d.DEST_AREA) AS DEST_AREA, d.DO_QUANTITY AS Q
+               FROM DELIVERY_ORDER d
+               LEFT JOIN GEO_HIERARCHY g ON g.BRNCH = d.BRNCH AND g.GEO_CODE = d.DEST_GEO_CODE
+              WHERE d.BRNCH = :b AND ${DO_STATUS_SQL} <> 'CANCELLED'
+                AND d.ORDER_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND d.ORDER_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
+           ) x GROUP BY x.CUSTOMER_CODE, x.DEST_AREA`,
+          { b: brnch, f: from, t: to },
+        );
   const byCust = new Map();
   const byArea = new Map();
   for (const r of rows) {
@@ -291,7 +311,7 @@ export async function achievement(tx, brnch, serno) {
       qty: l.qty,
       additionQty: l.additionQty,
       specialQty: l.specialQty,
-      invoicedTon: inv,
+      achievedTon: inv,
       pct: achievementPct(inv, l.qty),
       pctAddition: l.additionQty ? achievementPct(inv, l.additionQty) : null,
       pctSpecial: l.specialQty ? achievementPct(inv, l.specialQty) : null,
@@ -301,21 +321,22 @@ export async function achievement(tx, brnch, serno) {
           areaCd: a.areaCd,
           cityName: a.cityName,
           qty: a.qty,
-          invoicedTon: ai,
+          achievedTon: ai,
           pct: achievementPct(ai, a.qty),
         };
       }),
     };
   });
   const tgt = lines.reduce((s, l) => s.plus(dec(l.qty)), dec(0));
-  const inv = lines.reduce((s, l) => s.plus(dec(l.invoicedTon)), dec(0));
+  const inv = lines.reduce((s, l) => s.plus(dec(l.achievedTon)), dec(0));
   return {
     serno: t.serno,
     month: t.month,
+    basis,
     from,
     to,
     qty: qtyStr(tgt),
-    invoicedTon: qtyStr(inv),
+    achievedTon: qtyStr(inv),
     pct: achievementPct(inv, tgt),
     lines,
   };

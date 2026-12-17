@@ -215,7 +215,7 @@ export default async function targetRoutes(app) {
       schema: {
         tags,
         summary:
-          'Invoiced tons of the month vs target / addition / special per customer and city (BR-INC-02)',
+          'Tons of the month (DOs issued, or invoiced — setting TARGET_ACHIEVEMENT_BASIS) vs target / addition / special per customer and city (BR-INC-02)',
         params: zParams,
         response: {
           200: z.object({
@@ -223,15 +223,16 @@ export default async function targetRoutes(app) {
             month: z.string(),
             from: z.string(),
             to: z.string(),
+            basis: z.enum(['DO', 'INVOICE']),
             qty: z.string(),
-            invoicedTon: z.string(),
+            achievedTon: z.string(),
             pct: zPctN,
             lines: z.array(
               z.object({
                 customerCode: z.string(),
                 customerName: zN,
                 ...zQtys,
-                invoicedTon: z.string(),
+                achievedTon: z.string(),
                 pct: zPctN,
                 pctAddition: zPctN,
                 pctSpecial: zPctN,
@@ -240,7 +241,7 @@ export default async function targetRoutes(app) {
                     areaCd: z.number(),
                     cityName: zN,
                     qty: z.string(),
-                    invoicedTon: z.string(),
+                    achievedTon: z.string(),
                     pct: zPctN,
                   }),
                 ),

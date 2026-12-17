@@ -66,6 +66,14 @@ const DEFS = [
     descr: 'Weight of one bag',
   },
   {
+    key: 'TARGET_ACHIEVEMENT_BASIS',
+    def: 'DO',
+    type: 'STRING',
+    rule: 'BR-INC-02',
+    descr:
+      'What counts towards a monthly target: DO (tons of DOs issued in the month, not cancelled) or INVOICE (invoiced tons)',
+  },
+  {
     key: 'INVOICE_QTY_BASIS',
     def: 'NET_WEIGHT',
     type: 'STRING',

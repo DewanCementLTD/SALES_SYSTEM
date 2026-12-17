@@ -71,7 +71,7 @@ export default function TargetPage() {
       <ProblemAlert error={t.error ?? a.error} className="mb-3" />
       {ach && (
         <Section
-          title={`Achievement ${fmtDate(ach.from)} – ${fmtDate(ach.to)}: ${fmtQty(ach.invoicedTon)} of ${fmtQty(ach.qty)} t`}
+          title={`Achievement (${ach.basis === 'INVOICE' ? 'invoiced' : 'DOs issued'}) ${fmtDate(ach.from)} – ${fmtDate(ach.to)}: ${fmtQty(ach.achievedTon)} of ${fmtQty(ach.qty)} t`}
           actions={<Pct v={ach.pct} />}
         >
           <table className="w-full text-sm">
@@ -79,7 +79,9 @@ export default function TargetPage() {
               <tr className="border-b text-left text-muted-foreground">
                 <th className="py-2 font-medium">Customer / city</th>
                 <th className="py-2 text-right font-medium">Target</th>
-                <th className="py-2 text-right font-medium">Invoiced</th>
+                <th className="py-2 text-right font-medium">
+                  {ach.basis === 'INVOICE' ? 'Invoiced' : 'DO issued'}
+                </th>
                 <th className="py-2 text-right font-medium">%</th>
                 <th className="py-2 text-right font-medium">Addition</th>
                 <th className="py-2 text-right font-medium">%</th>
@@ -115,7 +117,7 @@ export default function TargetPage() {
                       )}
                     </td>
                     <td className="py-2 text-right tabular-nums">{fmtQty(l.qty)}</td>
-                    <td className="py-2 text-right tabular-nums">{fmtQty(l.invoicedTon)}</td>
+                    <td className="py-2 text-right tabular-nums">{fmtQty(l.achievedTon)}</td>
                     <td className="py-2 text-right">
                       <Pct v={l.pct} />
                     </td>
@@ -135,7 +137,7 @@ export default function TargetPage() {
                           {x.cityName ?? 'City'} <span className="font-mono">({x.areaCd})</span>
                         </td>
                         <td className="py-1.5 text-right tabular-nums">{fmtQty(x.qty)}</td>
-                        <td className="py-1.5 text-right tabular-nums">{fmtQty(x.invoicedTon)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{fmtQty(x.achievedTon)}</td>
                         <td className="py-1.5 text-right">
                           <Pct v={x.pct} />
                         </td>
