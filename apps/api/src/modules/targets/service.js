@@ -251,10 +251,14 @@ export async function updateTarget(tx, actor, brnch, serno, body) {
   if (old.rowVer !== body.rowVer) throw Errors.versionConflict();
   if (old.customerCode)
     throw Errors.invalidState('Legacy per-customer targets are read-only: enter a monthly target');
-  if (old.incentiveStatus === 'POSTED' || old.incentiveStatus === 'NONE')
+  if (
+    old.incentiveStatus === 'POSTED' ||
+    old.incentiveStatus === 'NONE' ||
+    old.lines.some((l) => l.incentiveNoteSrlNo)
+  )
     throw Errors.rule(
       'BR-INC-03',
-      `The incentive of target ${serno} has been worked out (${old.incentiveRunOn}): it cannot change`,
+      `The incentive of target ${serno} has been paid (to some customers): it cannot change`,
     );
   await check(tx, brnch, body.lines);
   // lock the TGT counter row without moving it: serialises new line ids with createTarget
@@ -387,12 +391,13 @@ const monthLabel = (m) => `${MONTHS[Number(m.slice(4, 6)) - 1]}-${m.slice(0, 4)}
 export const incentiveTag = (serno) => `TGT ${serno}`;
 
 /**
- * BR-INC-06: once the target month is over, post one credit note per customer that earned an
+ * BR-INC-06: once the target month is over, post one credit note per SELECTED customer (user
+ * 21 Dec 2026: Accounts ticks the customers; `customers` null = all that earned) that earned an
  * incentive (slab rate × tons achieved, per target reached, added together) to both ledgers at once,
  * and close the target (INC_STATUS POSTED, or NONE when nobody earned anything). Runs once
  * (BR-INC-03); a FAILED run may be run again.
  */
-export async function runIncentive(tx, actor, brnch, serno) {
+export async function runIncentive(tx, actor, brnch, serno, customers = null) {
   const t = await getTarget(tx, brnch, serno, { forUpdate: true });
   if (t.customerCode) throw Errors.invalidState('Legacy per-customer targets have no incentive');
   if (!t.createdOn)
@@ -420,7 +425,18 @@ export async function runIncentive(tx, actor, brnch, serno) {
   const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_TARGET_INC')) ?? '010';
   const label = monthLabel(t.month);
   const paid = [];
+  const pick = customers ? new Set(customers) : null;
+  if (pick)
+    for (const c of pick) {
+      const l = ach.lines.find((x) => x.customerCode === c);
+      if (!l) throw Errors.rule('BR-INC-06', `Customer ${c} is not on target ${serno}`);
+      if (l.incentiveNoteSrlNo)
+        throw Errors.rule('BR-INC-03', `Customer ${c} was paid (CN ${l.incentiveNoteSrlNo})`);
+      if (!dec(l.incentive.amount).gt(0))
+        throw Errors.rule('BR-INC-06', `Customer ${c} has not earned an incentive`);
+    }
   for (const l of ach.lines) {
+    if (l.incentiveNoteSrlNo || (pick && !pick.has(l.customerCode))) continue;
     const amount = dec(l.incentive.amount);
     let srl = null;
     if (amount.gt(0)) {
@@ -460,7 +476,14 @@ export async function runIncentive(tx, actor, brnch, serno) {
       { a: l.incentive.amount, s: srl, b: brnch, n: Number(serno), c: l.customerCode },
     );
   }
-  const status = paid.length ? 'POSTED' : 'NONE';
+  // closed when every customer that earned is paid (NONE: nobody earned); else still open
+  const after = await achievement(tx, brnch, serno);
+  const earning = after.lines.filter((l) => dec(l.incentive.amount).gt(0));
+  const status = !earning.length
+    ? 'NONE'
+    : earning.every((l) => l.incentiveNoteSrlNo)
+      ? 'POSTED'
+      : null;
   await tx.exec(
     `UPDATE TARGET_MST SET INC_STATUS = :st, INC_RUN_ON = :now, INC_RUN_BY = :u, INC_ERROR = NULL,
        ROW_VER = ROW_VER + 1 WHERE BRNCH = :b AND SERNO = :n`,
@@ -474,6 +497,71 @@ export async function runIncentive(tx, actor, brnch, serno) {
     newValues: { status, noteType, basis: ach.basis, slabSheet: ach.slabSheet, paid },
   });
   return achievement(tx, brnch, serno);
+}
+
+/**
+ * BR-INC-06 (user 21 Dec 2026): every customer with a monthly target (entered in this system) whose
+ * month falls in the date range, with the incentive earned and whether it was paid.
+ * @param {{ branches: number[], dateFrom: string, dateTo: string, now: Date }} o
+ */
+export async function incentiveList(tx, o) {
+  const bf = branchFilter('t.BRNCH', o.branches);
+  const rows = await tx.many(
+    `SELECT t.BRNCH, t.SERNO FROM TARGET_MST t
+      WHERE ${bf.sql} AND t.CUSTM IS NULL AND t.CREATED_ON IS NOT NULL
+        AND NVL(t.DOC_STATUS, 'ACTIVE') <> 'CANCELLED' AND REGEXP_LIKE(t.MNTH, '^[0-9]{6}$')
+        AND t.MNTH BETWEEN :mf AND :mt
+      ORDER BY t.MNTH, t.BRNCH, t.SERNO`,
+    {
+      ...bf.binds,
+      mf: o.dateFrom.slice(0, 7).replace('-', ''),
+      mt: o.dateTo.slice(0, 7).replace('-', ''),
+    },
+  );
+  const today = businessDate(o.now);
+  const items = [];
+  for (const r of rows) {
+    const brnch = Number(r.BRNCH);
+    const ach = await achievement(tx, brnch, String(r.SERNO));
+    for (const l of ach.lines)
+      items.push({
+        brnch,
+        serno: String(r.SERNO),
+        month: ach.month,
+        monthOver: today > ach.to,
+        slabSheet: ach.slabSheet,
+        customerCode: l.customerCode,
+        customerName: l.customerName ?? null,
+        qty: l.qty,
+        achievedTon: l.achievedTon,
+        pct: l.pct,
+        amount: l.incentiveNoteSrlNo ? l.incentivePaid : l.incentive.amount,
+        noteSrlNo: l.incentiveNoteSrlNo ?? null,
+      });
+  }
+  return { items };
+}
+
+/** BR-INC-06: pay the selected target customers — grouped per target, one credit note each. */
+export async function payIncentives(tx, actor, picks) {
+  const byTarget = new Map();
+  for (const p of picks) {
+    const k = `${p.brnch}|${p.serno}`;
+    byTarget.set(k, [...(byTarget.get(k) ?? []), p.customerCode]);
+  }
+  let notes = 0;
+  for (const [k, customers] of byTarget) {
+    const [brnch, serno] = k.split('|');
+    await runIncentive(
+      tx,
+      { ...actor, audit: { ...actor.audit, brnch: Number(brnch) } },
+      Number(brnch),
+      serno,
+      customers,
+    );
+    notes += customers.length;
+  }
+  return { notes };
 }
 
 /**

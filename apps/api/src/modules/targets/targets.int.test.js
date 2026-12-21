@@ -1,7 +1,6 @@
 // Targets, achievement and slab sheets (TASKS P4-04; BR-INC-02). SALES_NEW, rolled back.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client, buildTestApp, createUser } from '../../../test/helpers/app.js';
-import { runDueIncentives } from './service.js';
 
 /** @type {Awaited<ReturnType<typeof buildTestApp>>} */
 let t;
@@ -340,14 +339,26 @@ describe('targets (P4-04)', () => {
 
     const now = new Date('2026-09-01T05:00:00Z');
     t.clock.set(now.toISOString());
-    const done = await runDueIncentives(t.db, { now });
     const fin = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] }); // the clock moved on
-    expect(done).toContainEqual({ brnch: 1, serno: tg.serno, ok: true });
+    // the date range lists every customer of the target; Accounts ticks who gets paid
+    const list = (await fin.get('/api/v1/targets/incentives?dateFrom=2026-08-01&dateTo=2026-08-31'))
+      .json()
+      .items.filter((x) => x.serno === tg.serno);
+    expect(list.map((x) => [x.customerCode, x.amount, x.monthOver, x.noteSrlNo])).toEqual([
+      ['912-351', '312000.00', true, null],
+      [list[1].customerCode, '0.00', true, null],
+    ]);
+    const pick = [{ brnch: 1, serno: tg.serno, customerCode: list[1].customerCode }];
+    r = await fin.post('/api/v1/targets/incentives/pay', { items: pick });
+    expect(r.json().ruleId, r.body).toBe('BR-INC-06'); // nothing earned
+    pick[0].customerCode = '912-351';
+    r = await fin.post('/api/v1/targets/incentives/pay', { items: pick });
+    expect(r.json(), r.body).toEqual({ notes: 1 });
     ach = (await fin.get(`${url}/achievement`)).json();
     expect(ach).toMatchObject({ incentiveStatus: 'POSTED', incentiveRunOn: '2026-09-01' });
     const [l1, l2] = ach.lines;
     expect(l1).toMatchObject({ incentivePaid: '312000.00' });
-    expect(l2).toMatchObject({ incentivePaid: '0.00', incentiveNoteSrlNo: null });
+    expect(l2).toMatchObject({ incentiveNoteSrlNo: null });
     const note = (await fin.get(`/api/v1/notes/1/C/${l1.incentiveNoteSrlNo}`)).json();
     expect(note).toMatchObject({
       status: 'POSTED',
@@ -365,7 +376,8 @@ describe('targets (P4-04)', () => {
     expect(Number(cr.CR)).toBe(312000);
 
     // BR-INC-03: once worked out, never again and the target is closed
-    expect((await runDueIncentives(t.db, { now })).some((x) => x.serno === tg.serno)).toBe(false);
+    r = await fin.post('/api/v1/targets/incentives/pay', { items: pick });
+    expect(r.json().ruleId).toBe('BR-INC-03');
     expect((await fin.post(`${url}/incentive`, {})).json().ruleId).toBe('BR-INC-03');
     const cur = (await fin.get(url)).json();
     r = await fin.put(url, {

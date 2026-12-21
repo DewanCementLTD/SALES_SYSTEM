@@ -2,7 +2,7 @@
 
 // Accounts › Targets (PRD 4.13, TASKS P4-04, BR-INC-02): monthly targets with achievement, and the
 // incentive slab sheets (achievement % → Rs per ton per target kind). The latest sheet of a month
-// sets the target incentive (BR-INC-06), posted as credit notes after the month ends.
+// sets the target incentive (BR-INC-06), posted as credit notes for the customers Accounts selects (Incentives page).
 import { SLAB_KINDS, businessDate, zSlabSheet } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, Target, Trash2 } from 'lucide-react';
@@ -296,16 +296,23 @@ export default function TargetsPage() {
       <PageHeader
         icon={Target}
         title="Targets"
-        subtitle="Monthly targets per customer, achievement from the DOs issued, incentive posted after the month, and slab sheets."
+        subtitle="Monthly targets per customer, achievement from the DOs issued, incentive posted for the customers you select, and slab sheets."
         crumbs={[{ label: 'Accounts' }, { label: 'Targets' }]}
         actions={
-          s.can('target.update') && (
-            <Button asChild>
-              <Link href="/accounts/targets/new">
-                <Plus className="size-4" /> New target
-              </Link>
-            </Button>
-          )
+          <div className="flex gap-2">
+            {s.can('incentive.view') && (
+              <Button variant="outline" asChild>
+                <Link href="/accounts/targets/incentives">Incentives</Link>
+              </Button>
+            )}
+            {s.can('target.update') && (
+              <Button asChild>
+                <Link href="/accounts/targets/new">
+                  <Plus className="size-4" /> New target
+                </Link>
+              </Button>
+            )}
+          </div>
         }
       />
       <Section>

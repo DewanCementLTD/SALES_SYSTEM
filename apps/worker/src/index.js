@@ -11,7 +11,6 @@ import { submitInvoice } from '@dcl/api/modules/fbr/service';
 import { runNightlyIfDue } from '@dcl/api/modules/ledger/recon';
 import { SettingsReader } from '@dcl/api/modules/settings/service';
 import { runDueDealIncentives } from '@dcl/api/modules/dealinc/service';
-import { runDueIncentives } from '@dcl/api/modules/targets/service';
 import {
   QUEUE_NAMES,
   markDeliveryFailed,
@@ -158,8 +157,7 @@ async function housekeepingLoop() {
       if (expired) log.info({ expired }, 'approval requests expired');
       // BR-LED-02: nightly ledger reconciliation (once a day per branch after LEDGER_RECON_HOUR)
       await runNightlyIfDue(db, { now, log });
-      // BR-INC-06: target incentive of every month that is over → posted credit notes
-      await runDueIncentives(db, { now, log });
+      // BR-INC-06: the target incentive is posted by Accounts for the customers they select (21 Dec 2026)
       // BR-INC-07: deal collection incentive of every month that is over → posted credit notes
       await runDueDealIncentives(db, { now, log });
     } catch (err) {

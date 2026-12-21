@@ -112,8 +112,9 @@ export default function TargetPage() {
                   ? `Slab sheet #${ach.slabSheet}. `
                   : 'No slab sheet for this month yet. '}
                 Earned so far:{' '}
-                <span className="font-semibold tabular-nums">{fmtPKR(ach.incentive)}</span>. Posted
-                to the ledgers automatically after {fmtDate(ach.to)}.
+                <span className="font-semibold tabular-nums">{fmtPKR(ach.incentive)}</span>. After{' '}
+                {fmtDate(ach.to)} Accounts posts it for the selected customers under Targets ›
+                Incentives.
               </p>
             )}
             {ach.incentiveStatus === 'FAILED' && s.can('incentive.commit') && (

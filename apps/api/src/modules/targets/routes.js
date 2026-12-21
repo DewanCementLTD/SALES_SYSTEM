@@ -2,6 +2,7 @@
 import {
   P,
   zBrnch,
+  zIsoDate,
   zPageQuery,
   zSlabSheet,
   zTargetCreate,
@@ -10,6 +11,7 @@ import {
 } from '@dcl/shared';
 import { z } from 'zod';
 import { resolveListBranches } from '../../lib/branch-scope.js';
+import { Errors } from '../../lib/errors.js';
 import { etag } from '../../lib/http.js';
 import * as svc from './service.js';
 
@@ -305,5 +307,91 @@ export default async function targetRoutes(app) {
         (tx) => svc.runIncentive(tx, actor(request), request.params.brnch, request.params.serno),
         request.txOpts('targets.incentive'),
       ),
+  );
+
+  const zIncRow = z.object({
+    brnch: z.number(),
+    serno: z.string(),
+    month: z.string(),
+    monthOver: z.boolean(),
+    slabSheet: zN,
+    customerCode: z.string(),
+    customerName: zN,
+    qty: z.string(),
+    achievedTon: z.string(),
+    pct: zN,
+    amount: z.string(),
+    noteSrlNo: zN,
+  });
+
+  app.get(
+    '/targets/incentives',
+    {
+      config: { permission: P.incentive.view },
+      schema: {
+        tags,
+        summary:
+          'BR-INC-06: every customer with a monthly target whose month falls in the date range, with the incentive earned / paid',
+        querystring: z.object({
+          dateFrom: zIsoDate,
+          dateTo: zIsoDate,
+          brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
+        }),
+        response: { 200: z.object({ items: z.array(zIncRow) }) },
+      },
+    },
+    async (request) => {
+      const branches = resolveListBranches(
+        {
+          brnch: request.session.brnch,
+          allowedBranches: await request.authz.branchesWith(P.incentive.view),
+        },
+        request.query.brnch,
+      );
+      return app.db.read(
+        (tx) =>
+          svc.incentiveList(tx, {
+            branches,
+            dateFrom: request.query.dateFrom,
+            dateTo: request.query.dateTo,
+            now: app.clock.now(),
+          }),
+        request.txOpts('targets.incentives'),
+      );
+    },
+  );
+
+  app.post(
+    '/targets/incentives/pay',
+    {
+      config: { permission: P.incentive.commit },
+      schema: {
+        tags,
+        summary:
+          'BR-INC-06: post the target incentive of the selected customers — one credit note each, straight to the ledgers',
+        body: z.object({
+          items: z
+            .array(
+              z.object({
+                brnch: zBrnch,
+                serno: z.string().regex(/^\d{1,8}$/),
+                customerCode: z.string().trim().min(1).max(11),
+              }),
+            )
+            .min(1)
+            .max(1000),
+        }),
+        response: { 200: z.object({ notes: z.number() }) },
+      },
+    },
+    async (request) => {
+      const ok = await request.authz.branchesWith(P.incentive.commit);
+      const bad = request.body.items.find((x) => !ok.includes(x.brnch));
+      if (bad) throw Errors.forbidden(`No incentive.commit permission in branch ${bad.brnch}`);
+      return app.db.withTx(
+        (tx) => svc.payIncentives(tx, actor(request), request.body.items),
+        request.txOpts('targets.incentives-pay'),
+      );
+    },
   );
 }
