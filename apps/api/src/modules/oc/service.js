@@ -423,7 +423,13 @@ export async function confirmOc(tx, actor, brnch, ocNo, rowVer, { doType }) {
   // BR-TWH-03: short only by the tax withheld on the OC's BRVs → no override needed
   const needed = uncovered(short, bal.taxAllowance);
   let override = null;
-  if (dec(needed).gt(0)) {
+  let warning = null;
+  // BR-OC-10 (user 21 Dec 2026): short by no more than the OC's sales tax → confirmed without an
+  // approval, with a warning
+  const stAmount = roundMoney(dec(oc.prices.salesTax ?? 0).times(dec(oc.qtyTon ?? 0)));
+  if (dec(needed).gt(0) && dec(needed).lte(stAmount)) {
+    warning = `Available balance is short by ${formatAmount(needed)}, within the OC's sales tax ${formatAmount(stAmount.toFixed(2))}: confirmed without approval`;
+  } else if (dec(needed).gt(0)) {
     override = await coveringOverride(tx, oc, needed);
     if (!override) {
       const tax = dec(bal.taxAllowance).gt(0)
@@ -535,12 +541,14 @@ export async function confirmOc(tx, actor, brnch, ocNo, rowVer, { doType }) {
       shortfall: short,
       taxAllowance: bal.taxAllowance,
       overrideReqId: override?.reqId ?? null,
+      warning,
     },
   });
   return {
     oc: await getOc(tx, brnch, ocNo),
     dos,
     balanceAfter: dec(bal.available).minus(dec(oc.value)).toFixed(2),
+    warning,
   };
 }
 

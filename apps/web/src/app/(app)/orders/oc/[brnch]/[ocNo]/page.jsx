@@ -92,6 +92,7 @@ export default function OcDetailPage() {
               toast.success(`New draft OC ${res.ocNo}`);
               router.push(`/orders/oc/${brnch}/${res.ocNo}`);
             } else if (path === 'confirm') {
+              if (res.warning) toast.warning(res.warning, { duration: 10000 });
               toast.success(
                 `OC confirmed: ${res.dos.length} DO(s) issued (${res.dos.map((d) => d.doNo).join(', ')}). Balance after: ${fmtPKR(res.balanceAfter, { brackets: true })}`,
               );

@@ -379,6 +379,7 @@ export default async function ocRoutes(app) {
         }),
       ),
       balanceAfter: z.string(),
+      warning: z.string().nullable(), // BR-OC-10: short within the OC's sales tax
     }),
   );
   app.post(

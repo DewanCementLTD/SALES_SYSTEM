@@ -187,7 +187,10 @@ export function OcView({ oc, can, mine, command, onChanged }) {
   const rawShort = decOr(bal.data?.shortfall);
   const taxAllowance = decOr(bal.data?.taxAllowance);
   const left = rawShort.minus(taxAllowance);
-  const short = left.gt(0) ? left.toFixed(2) : null;
+  // BR-OC-10: short by no more than the OC's sales tax → confirms without approval, with a warning
+  const stAmount = decOr(oc.prices?.salesTax).times(decOr(oc.qtyTon));
+  const withinSt = left.gt(0) && left.lte(stAmount);
+  const short = left.gt(0) && !withinSt ? left.toFixed(2) : null;
   const taxShort = !short && rawShort.gt(0) ? rawShort.toFixed(2) : null;
   const linkTotal = links.reduce((s, l) => s.plus(decOr(l.amount)), dec(0));
   const freeOf = (no) => oc.linkableBrvs.find((b) => b.receiptNo === no)?.free;
@@ -497,7 +500,15 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                 </div>
               </Stat>
               <Stat
-                label={short ? 'Shortfall' : taxShort ? 'Short by tax withheld' : 'OC value'}
+                label={
+                  short
+                    ? 'Shortfall'
+                    : withinSt
+                      ? 'Short within sales tax'
+                      : taxShort
+                        ? 'Short by tax withheld'
+                        : 'OC value'
+                }
                 tone={
                   short
                     ? 'border-danger/40 bg-danger/5 text-danger'
@@ -509,6 +520,12 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                 {fmtPKR(short ?? taxShort ?? oc.value)}
               </Stat>
             </div>
+            {withinSt && (
+              <p className="mt-2 text-xs text-warning">
+                Short by {fmtPKR(left.toFixed(2))}, within the OC&apos;s sales tax (
+                {fmtPKR(stAmount.toFixed(2))}): it can be confirmed without approval.
+              </p>
+            )}
             {taxAllowance.gt(0) && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Tax withheld on the linked BRVs: {fmtPKR(taxAllowance.toFixed(2))}. The OC may be

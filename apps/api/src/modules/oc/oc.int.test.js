@@ -211,7 +211,7 @@ describe('OC (P2-03)', () => {
     );
   });
 
-  it('BR-TWH-03: an OC short only by the tax withheld on its BRVs confirms without an override', async () => {
+  it('BR-TWH-03 / BR-OC-10: short by the tax withheld, then within the sales tax → confirms with a warning', async () => {
     const mk = await as({ 2: ['MARKETING'] });
     const fin = await as({ 2: ['FINANCE'] });
     const fin2 = await as({ 2: ['FINANCE'] });
@@ -264,30 +264,14 @@ describe('OC (P2-03)', () => {
       shortfall: '28000.00',
       taxAllowance: '20000.00',
     });
-    let res = await fin.post(`${base}/confirm`, { doType }, { headers: ifm(oc.rowVer) });
-    expect(res.statusCode).toBe(422);
-    expect(res.json()).toMatchObject({
-      ruleId: 'BR-OC-06',
-      data: { shortfall: '8000.00', taxAllowance: '20000.00' },
-    });
-    // the other 8,000 arrives: what is left short is exactly the tax → confirms
-    const b2 = await paid('8000', null);
-    oc = (await fin.get(base)).json();
-    oc = (
-      await fin.put(
-        `${base}/brvs`,
-        {
-          links: [
-            { receiptNo: b1, amount: '1000000' },
-            { receiptNo: b2, amount: '8000' },
-          ],
-        },
-        { headers: ifm(oc.rowVer) },
-      )
-    ).json();
-    res = await fin.post(`${base}/confirm`, { doType }, { headers: ifm(oc.rowVer) });
+    // 8,000 left after the tax allowance is within the OC's sales tax → confirms without an
+    // override, with a warning (BR-OC-10)
+    const res = await fin.post(`${base}/confirm`, { doType }, { headers: ifm(oc.rowVer) });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json().balanceAfter).toBe('-20000.00');
+    expect(res.json().warning).toMatch(
+      /^Available balance is short by 8,000.00, within the OC's sales tax/,
+    );
+    expect(res.json().balanceAfter).toBe('-28000.00');
   });
 
   it('reject returns to DRAFT; duplicate makes a new DRAFT; branch scope', async () => {

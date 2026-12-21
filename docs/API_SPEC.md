@@ -235,7 +235,7 @@ Confirm response:
       "pdfUrl": "/api/v1/do/1/OS/22702000101/print.pdf"
     }
   ],
-  "balanceAfter": "-1240500.00"
+  "balanceAfter, warning (BR-OC-10: text when confirmed short within the OC's sales tax, else null)": "-1240500.00"
 }
 ```
 
