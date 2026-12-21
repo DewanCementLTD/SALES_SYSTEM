@@ -197,7 +197,15 @@ describe('targets (P4-04)', () => {
       ],
     });
     expect(r.statusCode, r.body).toBe(201);
-    expect(r.json()).toMatchObject({ month: '202612', remarks: 'Approved by CFO' });
+    expect(r.json()).toMatchObject({ month: '202612', remarks: 'Approved by CFO', warning: null });
+    // BR-INC-06: a month without a target is saved with a warning (pays nothing until one exists)
+    const lone = await sm.post('/api/v1/targets/slabs', {
+      month: '203512',
+      date: '2026-11-30',
+      slabs: [{ kind: 'NORMAL', pct: '100', amount: '200' }],
+    });
+    expect(lone.statusCode, lone.body).toBe(201);
+    expect(lone.json().warning).toMatch(/^No target exists for month 203512/);
     expect(r.json().slabs.map((x) => [x.kind, x.pct, x.amount])).toEqual([
       ['NORMAL', '75', '100'],
       ['NORMAL', '95', '200'],

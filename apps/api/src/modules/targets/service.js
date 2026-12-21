@@ -611,5 +611,17 @@ export async function createSlabSheet(tx, actor, brnch, body) {
     brnch,
     newValues: body,
   });
-  return (await listSlabSheets(tx, brnch)).find((x) => x.percId === String(id));
+  // BR-INC-06: a slab sheet only pays on a target of the same month — warn when there is none
+  const target = await tx.one(
+    `SELECT SERNO FROM TARGET_MST WHERE BRNCH = :b AND MNTH = :m AND NVL(DOC_STATUS, 'ACTIVE') <> 'CANCELLED'
+        AND ROWNUM = 1`,
+    { b: brnch, m: body.month },
+  );
+  const sheet = (await listSlabSheets(tx, brnch)).find((x) => x.percId === String(id));
+  return {
+    ...sheet,
+    warning: target
+      ? null
+      : `No target exists for month ${body.month} yet: this slab sheet pays nothing until a target of that month is entered`,
+  };
 }

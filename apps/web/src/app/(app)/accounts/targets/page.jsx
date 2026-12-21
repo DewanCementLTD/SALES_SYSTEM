@@ -90,8 +90,9 @@ function NewSlabSheetDialog({ open, onOpenChange, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api('/targets/slabs', { method: 'POST', body: parsed.data });
-      toast.success('Slab sheet saved');
+      const r = await api('/targets/slabs', { method: 'POST', body: parsed.data });
+      if (r.warning) toast.warning(`Slab sheet saved. ${r.warning}`, { duration: 10000 });
+      else toast.success('Slab sheet saved');
       onDone();
       onOpenChange(false);
     } catch (err) {

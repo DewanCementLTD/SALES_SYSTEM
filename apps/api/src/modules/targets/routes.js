@@ -184,7 +184,7 @@ export default async function targetRoutes(app) {
         summary:
           'New incentive slab sheet for a target month (my branch); the latest one of a month counts (BR-INC-06)',
         body: zSlabSheet,
-        response: { 201: zSheet },
+        response: { 201: zSheet.extend({ warning: z.string().nullable() }) },
       },
     },
     async (request, reply) =>
