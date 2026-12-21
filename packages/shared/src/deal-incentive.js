@@ -1,8 +1,9 @@
 // Deal collection incentive (BUSINESS_RULES BR-INC-07, user 17 Dec 2026). A deal sheet is offered
-// for a month and applies to all customers of the branch. Per product it has a booking rate (Rs per
-// ton) and slabs of net collection (minimum → Rs per bag). A customer's net collection of a
-// product picks the ONE highest slab reached (not added up, unlike the target incentive):
-//   tons = net ÷ booking rate, bags = tons × 1000 ÷ bag kg, incentive = bags × rate per bag,
+// for a month and applies to all customers of the branch. Per product it has slabs of net
+// collection (minimum → Rs per bag). A customer's net collection of a product picks the ONE
+// highest slab reached (not added up, unlike the target incentive). The tons come from the OCs
+// (user 21 Dec 2026): each BRV amount applied to an OC ÷ that OC's net booking price per ton;
+//   bags = tons × 1000 ÷ bag kg, incentive = bags × rate per bag,
 // rounded to the rupee from the unrounded bags (as the collection incentive, BR-INC-04).
 import { z } from 'zod';
 import { BAG_KG_DEFAULT, dec, moneyStr } from './money.js';
@@ -17,7 +18,6 @@ const zMoneyPos = (label) =>
 
 const zProduct = z.object({
   productCode: z.string().trim().min(1, 'Choose the product').max(4),
-  bookingRate: zMoneyPos('Booking rate'),
   slabs: z
     .array(
       z.object({
@@ -46,15 +46,15 @@ export const zDealSheet = z.object({
 
 /**
  * BR-INC-07: deal incentive of one customer and product, or null when no slab is reached.
- * @param {{ net: any, bookingRate: any, slabs: Array<{ minCollection: any, ratePerBag: any }>,
+ * @param {{ net: any, qty: any, slabs: Array<{ minCollection: any, ratePerBag: any }>,
  *   bagKg?: number }} p
- * @returns {null | { minCollection: string, ratePerBag: string, qty: string, bags: string,
+ * @returns {null | { minCollection: string, ratePerBag: string, qty: string, bookingRate: string, bags: string,
  *   amount: string }}
  */
-export function dealIncentive({ net, bookingRate, slabs, bagKg = BAG_KG_DEFAULT }) {
+export function dealIncentive({ net, qty, slabs, bagKg = BAG_KG_DEFAULT }) {
   const n = dec(net ?? 0);
-  const rate = dec(bookingRate ?? 0);
-  if (n.lte(0) || rate.lte(0)) return null;
+  const tons = dec(qty ?? 0);
+  if (n.lte(0) || tons.lte(0)) return null;
   let best = null;
   for (const s of slabs ?? []) {
     const min = dec(s.minCollection);
@@ -62,12 +62,12 @@ export function dealIncentive({ net, bookingRate, slabs, bagKg = BAG_KG_DEFAULT 
       best = { min, perBag: dec(s.ratePerBag) };
   }
   if (!best) return null;
-  const tons = n.div(rate);
   const bags = tons.times(1000).div(bagKg);
   return {
     minCollection: moneyStr(best.min),
     ratePerBag: moneyStr(best.perBag),
     qty: tons.toDecimalPlaces(2).toFixed(2),
+    bookingRate: moneyStr(n.div(tons)),
     bags: bags.toDecimalPlaces(2).toFixed(2),
     amount: bags.times(best.perBag).toDecimalPlaces(0).toFixed(2),
   };

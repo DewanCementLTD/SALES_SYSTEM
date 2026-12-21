@@ -180,7 +180,6 @@ test('BR-INC-07: deal sheet with product slabs → sheet page earned so far', as
   await page.getByLabel('Deal month (YYYYMM)').fill('203001');
   await page.getByLabel('Product', { exact: true }).click();
   await page.getByRole('option', { name: /^OPC/ }).first().click();
-  await page.getByLabel('Booking rate (Rs/ton)').fill('1250');
   await page.getByLabel('Net collection from (Rs)').fill('5000000');
   await page.getByLabel('Rs per bag').fill('20');
   await page.getByRole('button', { name: 'Add slab' }).click();

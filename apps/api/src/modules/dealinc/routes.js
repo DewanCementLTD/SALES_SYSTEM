@@ -49,7 +49,7 @@ const zSheet = zRow.omit({ productCount: true }).extend({
     z.object({
       productCode: z.string(),
       productName: zN,
-      bookingRate: z.string(),
+      bookingRate: zN, // only on sheets entered before the rates came from the OCs
       slabs: z.array(z.object({ minCollection: z.string(), ratePerBag: z.string() })),
     }),
   ),

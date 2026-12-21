@@ -112,7 +112,7 @@ export async function getSheet(tx, brnch, sheetNo, { forUpdate = false } = {}) {
     products: products.map((p) => ({
       productCode: p.PRODUCT_CODE,
       productName: names.get(p.PRODUCT_CODE) ?? null,
-      bookingRate: moneyStr(p.BOOKING_RATE),
+      bookingRate: Number(p.BOOKING_RATE) > 0 ? moneyStr(p.BOOKING_RATE) : null,
       slabs: slabs
         .filter((s) => s.PRODUCT_CODE === p.PRODUCT_CODE)
         .map((s) => ({
@@ -142,7 +142,9 @@ const mapLine = (l) => ({
 
 /**
  * BR-INC-07: collection and cheque returns per customer and product in a month, through the BRV
- * links to confirmed OCs (CONFIRMED / CLOSED) of the product.
+ * links to confirmed OCs (CONFIRMED / CLOSED) of the product. A BRV with sales tax filled in (the
+ * customer pays the ST himself) counts without it: each link amount × (amount − ST) ÷ amount (BR-INC-08).
+ * Tons = each net link amount ÷ the net booking price per ton of its OC (user 21 Dec 2026).
  */
 export async function collectionsByProduct(tx, brnch, month) {
   const { from, to } = monthRange(month);
@@ -151,14 +153,16 @@ export async function collectionsByProduct(tx, brnch, month) {
         AND NVL(l.AMOUNT, 0) > 0
        JOIN ORDER_CONFIRM o ON o.BRNCH = l.BRNCH AND o.ORDER_NO = l.ORDER_NO
       WHERE r.BRNCH = :b AND r.CASH_CHEQ_CD = 'Q' AND ${OC_STATUS_SQL} IN ('CONFIRMED', 'CLOSED')`;
+  const net = `l.AMOUNT * (NVL(r.AMOUNT, 0) - NVL(r.SALES_TAX, 0)) / NULLIF(r.AMOUNT, 0)`;
+  const ton = `CASE WHEN NVL(o.NET_BOOK_PRICE, 0) > 0 THEN ${net} / o.NET_BOOK_PRICE ELSE 0 END`;
   const rows = await tx.many(
     `SELECT x.CUSTOMER_CODE, x.PRODUCT_CODE, MAX(c.CUSTOMER_NAME) AS CUSTOMER_NAME,
-            SUM(x.COLL) AS COLL, SUM(x.RET) AS RET
-       FROM (SELECT r.CUSTOMER_CODE, o.PRODUCT_CODE, l.AMOUNT AS COLL, 0 AS RET ${linked}
+            SUM(x.COLL) AS COLL, SUM(x.RET) AS RET, SUM(x.TON) AS TON
+       FROM (SELECT r.CUSTOMER_CODE, o.PRODUCT_CODE, ${net} AS COLL, 0 AS RET, ${ton} AS TON ${linked}
                 AND ${BRV_STATUS_SQL} IN ('VERIFIED', 'CLEARED', 'BOUNCED')
                 AND r.CR_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND r.CR_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
              UNION ALL
-             SELECT r.CUSTOMER_CODE, o.PRODUCT_CODE, 0, l.AMOUNT ${linked}
+             SELECT r.CUSTOMER_CODE, o.PRODUCT_CODE, 0, ${net}, -(${ton}) ${linked}
                 AND ${BRV_STATUS_SQL} = 'BOUNCED'
                 AND r.RETURN_DATE >= TO_DATE(:f, 'YYYY-MM-DD')
                 AND r.RETURN_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1) x
@@ -174,6 +178,7 @@ export async function collectionsByProduct(tx, brnch, month) {
     productCode: r.PRODUCT_CODE,
     collection: moneyStr(r.COLL ?? 0),
     returns: moneyStr(r.RET ?? 0),
+    tons: String(r.TON ?? 0),
   }));
 }
 
@@ -186,9 +191,10 @@ export async function preview(tx, sheet) {
     const p = byProduct.get(c.productCode);
     if (!p) continue;
     const net = dec(c.collection).minus(dec(c.returns));
-    const inc = dealIncentive({ net, bookingRate: p.bookingRate, slabs: p.slabs, bagKg });
+    const { tons, ...rest } = c;
+    const inc = dealIncentive({ net, qty: tons, slabs: p.slabs, bagKg });
     if (!inc || !dec(inc.amount).gt(0)) continue;
-    lines.push({ ...c, net: moneyStr(net), bookingRate: p.bookingRate, ...inc, noteSrlNo: null });
+    lines.push({ ...rest, net: moneyStr(net), ...inc, noteSrlNo: null });
   }
   return {
     bagKg,
@@ -234,7 +240,7 @@ export async function createSheet(tx, actor, brnch, body) {
     await tx.exec(
       `INSERT INTO DEAL_INC_PRODUCT (BRNCH, SHEET_NO, PRODUCT_CODE, BOOKING_RATE)
        VALUES (:b, :n, :p, :r)`,
-      { b: brnch, n: sheetNo, p: p.productCode, r: p.bookingRate },
+      { b: brnch, n: sheetNo, p: p.productCode, r: 0 }, // rates come from the OCs now
     );
     let i = 0;
     for (const s of p.slabs) {

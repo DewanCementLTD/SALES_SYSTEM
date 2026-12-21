@@ -93,7 +93,11 @@ export default function DealSheetPage() {
                     <span>
                       <span className="font-mono">{p.productCode}</span> {p.productName ?? ''}
                     </span>
-                    <span className="text-muted-foreground">booking {fmtPKR(p.bookingRate)}/t</span>
+                    {p.bookingRate && (
+                      <span className="text-muted-foreground">
+                        booking {fmtPKR(p.bookingRate)}/t
+                      </span>
+                    )}
                   </div>
                   <table className="mt-2 w-full">
                     <tbody>
@@ -141,6 +145,7 @@ export default function DealSheetPage() {
                         <th className="py-2 pr-2 text-right">Collection</th>
                         <th className="py-2 pr-2 text-right">Cheque returns</th>
                         <th className="py-2 pr-2 text-right">Net</th>
+                        <th className="py-2 pr-2 text-right">OC rate/t</th>
                         <th className="py-2 pr-2 text-right">Tons</th>
                         <th className="py-2 pr-2 text-right">Bags</th>
                         <th className="py-2 pr-2 text-right">Slab</th>
@@ -165,6 +170,9 @@ export default function DealSheetPage() {
                           </td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtPKR(l.returns)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtPKR(l.net)}</td>
+                          <td className="py-2 pr-2 text-right tabular-nums">
+                            {fmtPKR(l.bookingRate)}
+                          </td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtPKR(l.qty)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">{fmtPKR(l.bags)}</td>
                           <td className="py-2 pr-2 text-right tabular-nums">

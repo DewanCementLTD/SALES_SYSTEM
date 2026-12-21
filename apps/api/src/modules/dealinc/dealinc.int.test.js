@@ -38,7 +38,6 @@ describe('deal collection incentive (BR-INC-07)', () => {
       products: [
         {
           productCode: 'OPC',
-          bookingRate: '1000',
           slabs: [
             { minCollection: '1000000', ratePerBag: '20' },
             { minCollection: '2000000', ratePerBag: '30' },
@@ -46,7 +45,6 @@ describe('deal collection incentive (BR-INC-07)', () => {
         },
         {
           productCode: 'SRC',
-          bookingRate: '1250',
           slabs: [{ minCollection: '1000000', ratePerBag: '40' }],
         },
       ],
@@ -69,7 +67,8 @@ describe('deal collection incentive (BR-INC-07)', () => {
       ['SRC', 1],
     ]);
 
-    // BRVs of the dealer applied to its confirmed OCs: OPC 2.5M + 1M (bounces), SRC 1.25M
+    // BRVs of the dealer applied to its confirmed OCs: OPC 2.5M + 1M (bounces), SRC 1.5M with
+    // 0.25M sales tax paid by the dealer himself → counts 1.25M (BR-INC-08)
     const ocs = await t.db.read((tx) =>
       tx.many(
         `SELECT o.PRODUCT_CODE, MIN(o.ORDER_NO) AS ORDER_NO FROM ORDER_CONFIRM o
@@ -79,11 +78,22 @@ describe('deal collection incentive (BR-INC-07)', () => {
       ),
     );
     const oc = Object.fromEntries(ocs.map((o) => [o.PRODUCT_CODE, o.ORDER_NO]));
+    // the tons come from each OC's net booking price per ton
+    for (const [p, price] of [
+      ['OPC', 1000],
+      ['SRC', 1250],
+    ])
+      await t.db.withTx((tx) =>
+        tx.exec('UPDATE ORDER_CONFIRM SET NET_BOOK_PRICE = :p WHERE BRNCH = 1 AND ORDER_NO = :o', {
+          p: price,
+          o: oc[p],
+        }),
+      );
     const brvs = [];
-    for (const [no, amount, product] of [
+    for (const [no, amount, product, salesTax] of [
       ['881001', '2500000', 'OPC'],
       ['881002', '1000000', 'OPC'],
-      ['881003', '1250000', 'SRC'],
+      ['881003', '1500000', 'SRC', '250000'],
       ['881004', '9000000', null], // not applied to any OC: no product, does not count
     ]) {
       const b = (
@@ -95,6 +105,7 @@ describe('deal collection incentive (BR-INC-07)', () => {
           chequeNo: no,
           depositAccount: 'HBL',
           amount,
+          salesTax,
         })
       ).json();
       const v = await fin2.post(
@@ -124,9 +135,11 @@ describe('deal collection incentive (BR-INC-07)', () => {
     const url = `/api/v1/deal-incentives/1/${s.sheetNo}`;
     let got = (await mk.get(url)).json();
     const mine = got.preview.lines.filter((l) => l.customerCode === CUST);
-    expect(mine.map((l) => [l.productCode, l.net, l.ratePerBag, l.bags, l.amount])).toEqual([
-      ['OPC', '2500000.00', '30.00', '50000.00', '1500000.00'],
-      ['SRC', '1250000.00', '40.00', '20000.00', '800000.00'],
+    expect(
+      mine.map((l) => [l.productCode, l.net, l.bookingRate, l.ratePerBag, l.bags, l.amount]),
+    ).toEqual([
+      ['OPC', '2500000.00', '1000.00', '30.00', '50000.00', '1500000.00'],
+      ['SRC', '1250000.00', '1250.00', '40.00', '20000.00', '800000.00'],
     ]);
     r = await mk.post(`${url}/run`, {});
     expect(r.json().ruleId).toBe('BR-INC-07'); // month not over

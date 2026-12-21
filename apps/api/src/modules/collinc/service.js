@@ -109,6 +109,9 @@ export async function getRun(tx, brnch, runNo, { forUpdate = false } = {}) {
   };
 }
 
+// BR-INC-08: a BRV with sales tax filled in (the customer pays the ST himself) counts without it
+const NET_AMOUNT = '(NVL(r.AMOUNT, 0) - NVL(r.SALES_TAX, 0))';
+
 /**
  * BR-INC-04: collection and cheque returns per dealer in a period (only dealers with either),
  * with the booking rate of the dealer's latest OC up to the period end (consumer price).
@@ -132,14 +135,14 @@ export async function collections(tx, brnch, { dateFrom, dateTo, customers }) {
               WHERE o.BRNCH = :b AND o.CUSTOMER_CODE = x.CUSTOMER_CODE
                 AND o.ORDER_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
                 AND NVL(o.DOC_STATUS, 'CONFIRMED') <> 'CANCELLED' AND NVL(o.CONS_PRICE, 0) > 0) AS RATE
-       FROM (SELECT r.CUSTOMER_CODE, r.AMOUNT AS COLL, 0 AS RET
+       FROM (SELECT r.CUSTOMER_CODE, ${NET_AMOUNT} AS COLL, 0 AS RET
                FROM CASH_CHEQUE_RECEIPTS r
               WHERE r.BRNCH = :b AND r.CASH_CHEQ_CD = 'Q'
                 AND ${BRV_STATUS_SQL} IN ('VERIFIED', 'CLEARED', 'BOUNCED')
                 AND r.CR_DATE >= TO_DATE(:f, 'YYYY-MM-DD') AND r.CR_DATE < TO_DATE(:t, 'YYYY-MM-DD') + 1
                 ${only}
              UNION ALL
-             SELECT r.CUSTOMER_CODE, 0, r.AMOUNT
+             SELECT r.CUSTOMER_CODE, 0, ${NET_AMOUNT}
                FROM CASH_CHEQUE_RECEIPTS r
               WHERE r.BRNCH = :b AND r.CASH_CHEQ_CD = 'Q' AND ${BRV_STATUS_SQL} = 'BOUNCED'
                 AND r.RETURN_DATE >= TO_DATE(:f, 'YYYY-MM-DD')

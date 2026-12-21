@@ -1,7 +1,7 @@
 'use client';
 
-// New deal sheet (BR-INC-07): month, and per product the booking rate (Rs per ton, turns the net
-// collection into tons) and the collection slabs (minimum net collection → Rs per bag).
+// New deal sheet (BR-INC-07): month, and per product the collection slabs (minimum net collection →
+// Rs per bag). The tons come from the OCs the BRVs are applied to (their net booking price per ton).
 import { zDealSheet } from '@dcl/shared';
 import { useQuery } from '@tanstack/react-query';
 import { BadgePercent, Loader2, Plus, Save, Trash2 } from 'lucide-react';
@@ -24,7 +24,7 @@ import { qk } from '@/lib/query-keys';
 import { useSession } from '@/lib/session';
 
 const blankSlab = () => ({ minCollection: '', ratePerBag: '' });
-const blankProduct = () => ({ productCode: '', bookingRate: '', slabs: [blankSlab()] });
+const blankProduct = () => ({ productCode: '', slabs: [blankSlab()] });
 const thisMonth = () => {
   const d = new Date();
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -80,7 +80,7 @@ export default function NewDealSheetPage() {
       <PageHeader
         icon={BadgePercent}
         title="New deal sheet"
-        subtitle="Offered for one month to all customers. A customer's net collection of a product (BRVs applied to its confirmed OCs, less cheque returns) picks the one highest slab reached."
+        subtitle="Offered for one month to all customers. A customer's net collection of a product (BRVs applied to its confirmed OCs, less sales tax paid by the customer and cheque returns; tons at each OC's booking price) picks the one highest slab reached."
         crumbs={[
           { label: 'Accounts' },
           { label: 'Deal incentives', href: '/accounts/deal-incentives' },
@@ -136,7 +136,7 @@ export default function NewDealSheetPage() {
               </Button>
             }
           >
-            <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor={`ds-p-${i}`}>Product</Label>
                 <Select value={p.productCode} onValueChange={(v) => setP(i, 'productCode', v)}>
@@ -153,16 +153,6 @@ export default function NewDealSheetPage() {
                       ))}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor={`ds-br-${i}`}>Booking rate (Rs/ton)</Label>
-                <Input
-                  id={`ds-br-${i}`}
-                  inputMode="decimal"
-                  className="text-right tabular-nums"
-                  value={p.bookingRate}
-                  onChange={(e) => setP(i, 'bookingRate', e.target.value)}
-                />
               </div>
             </div>
             <div className="mt-3 space-y-2">
