@@ -1,20 +1,11 @@
 'use client';
 
-// Accounts › Collection incentives (BR-INC-09): the weekly collection incentive. A week (Monday –
+// Accounts › Collection incentives (BR-INC-09): the collection incentive of a date range (Monday –
 // Sunday) shows what each customer earns under the slab sheet in force (net collection in a range →
 // fixed amount); tick customers and post their credit notes. Slab sheets below.
 import { addDaysIso, businessDate, dec, weekStart } from '@dcl/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Ban,
-  ChevronLeft,
-  ChevronRight,
-  HandCoins,
-  Loader2,
-  Plus,
-  Search,
-  Send,
-} from 'lucide-react';
+import { Ban, HandCoins, Loader2, Plus, Search, Send } from 'lucide-react';
 import Link from 'next/link';
 import { parseAsString, useQueryStates } from 'nuqs';
 import { useMemo, useState } from 'react';
@@ -25,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { api } from '@/lib/api';
+import { api, qs } from '@/lib/api';
 import { fmtDate, fmtPKR } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
@@ -35,16 +26,18 @@ const range = (l) => `${fmtPKR(l.from)} – ${l.to ? fmtPKR(l.to) : 'and above'}
 export default function CollectionIncentivesPage() {
   const s = useSession();
   const qc = useQueryClient();
-  const [f, setF] = useQueryStates({ week: parseAsString.withDefault(lastWeek()) });
-  const week = weekStart(f.week);
+  const [f, setF] = useQueryStates({
+    from: parseAsString.withDefault(lastWeek()),
+    to: parseAsString.withDefault(addDaysIso(lastWeek(), 6)),
+  });
   const [search, setSearch] = useState('');
   const [picked, setPicked] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [cancelling, setCancelling] = useState(null);
   const q = useQuery({
-    queryKey: ['collection-weeks', s.branch, week],
-    queryFn: () => api(`/collection-weeks/${s.branch}/${week}`),
+    queryKey: ['collection-periods', s.branch, f.from, f.to],
+    queryFn: () => api(`/collection-periods/${s.branch}${qs({ dateFrom: f.from, dateTo: f.to })}`),
     enabled: !!s.branch,
   });
   const sheets = useQuery({
@@ -52,7 +45,7 @@ export default function CollectionIncentivesPage() {
     queryFn: () => api('/collection-slabs?pageSize=20'),
   });
   const w = q.data;
-  const canPay = !!w?.weekOver && !!w?.sheet && s.can('incentive.commit');
+  const canPay = !!w?.over && !!w?.sheet && s.can('incentive.commit');
   const shown = useMemo(() => {
     const t = search.trim().toLowerCase();
     return (w?.lines ?? []).filter(
@@ -67,9 +60,9 @@ export default function CollectionIncentivesPage() {
   const pickedTotal = (w?.lines ?? [])
     .filter((l) => picked.has(l.customerCode))
     .reduce((a, l) => a.plus(dec(l.amount)), dec(0));
-  const goWeek = (iso) => {
+  const setRange = (v) => {
     setPicked(new Set());
-    setF({ week: iso });
+    setF(v);
   };
   const toggle = (code, on) =>
     setPicked((x) => {
@@ -83,13 +76,13 @@ export default function CollectionIncentivesPage() {
     setBusy(true);
     setError(null);
     try {
-      await api(`/collection-weeks/${s.branch}/${week}/pay`, {
+      await api(`/collection-periods/${s.branch}/pay`, {
         method: 'POST',
-        body: { customers: [...picked] },
+        body: { dateFrom: f.from, dateTo: f.to, customers: [...picked] },
       });
       toast.success(`${picked.size} credit note(s) posted to the customers' ledgers`);
       setPicked(new Set());
-      await qc.invalidateQueries({ queryKey: ['collection-weeks'] });
+      await qc.invalidateQueries({ queryKey: ['collection-periods'] });
       await qc.invalidateQueries({ queryKey: ['collection-slabs'] });
     } catch (e) {
       setError(e);
@@ -103,7 +96,7 @@ export default function CollectionIncentivesPage() {
       <PageHeader
         icon={HandCoins}
         title="Collection incentives"
-        subtitle="Weekly (Monday – Sunday): a customer's net collection (verified BRVs less sales tax paid by the customer and cheque returns) falls in a slab and earns its fixed amount. Tick the customers to pay; each gets a credit note in the ledger."
+        subtitle="For a date range (default the last Monday – Sunday week): a customer's net collection (verified BRVs less sales tax paid by the customer and cheque returns) falls in a slab and earns its fixed amount. Tick the customers to pay; each gets a credit note in the ledger, and is never paid twice for the same day."
         crumbs={[{ label: 'Accounts' }, { label: 'Collection incentives' }]}
         actions={
           <div className="flex gap-2">
@@ -121,34 +114,33 @@ export default function CollectionIncentivesPage() {
         }
       />
       <Section
-        title={`Week ${fmtDate(week)} – ${fmtDate(addDaysIso(week, 6))}`}
+        title={`${fmtDate(f.from)} – ${fmtDate(f.to)}`}
         actions={<span className="font-semibold tabular-nums">{fmtPKR(w?.total ?? '0')}</span>}
       >
         <div className="mb-3 flex flex-wrap items-end gap-2">
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Previous week"
-            onClick={() => goWeek(addDaysIso(week, -7))}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
           <div className="space-y-1">
-            <Label htmlFor="cw-week">Week of</Label>
+            <Label htmlFor="cw-from">From</Label>
             <Input
-              id="cw-week"
+              id="cw-from"
               type="date"
-              value={week}
-              onChange={(e) => e.target.value && goWeek(weekStart(e.target.value))}
+              value={f.from}
+              onChange={(e) => e.target.value && setRange({ from: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="cw-to">To</Label>
+            <Input
+              id="cw-to"
+              type="date"
+              value={f.to}
+              onChange={(e) => e.target.value && setRange({ to: e.target.value })}
             />
           </div>
           <Button
             variant="outline"
-            size="icon"
-            aria-label="Next week"
-            onClick={() => goWeek(addDaysIso(week, 7))}
+            onClick={() => setRange({ from: lastWeek(), to: addDaysIso(lastWeek(), 6) })}
           >
-            <ChevronRight className="size-4" />
+            Last week
           </Button>
           <div className="relative ml-auto w-full sm:w-72">
             <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
@@ -168,10 +160,10 @@ export default function CollectionIncentivesPage() {
             <p className="mb-3 text-xs text-muted-foreground">
               {w.sheet
                 ? `Slab sheet ${w.sheet.sheetNo} (from ${fmtDate(w.sheet.validFrom)}). `
-                : 'No slab sheet is in force for this week. '}
-              {w.weekOver
-                ? 'The week is over: tick customers to post their credit notes.'
-                : 'The week is not over yet: figures so far; paying opens after Sunday.'}
+                : 'No slab sheet is in force for this period. '}
+              {w.over
+                ? 'The period is over: tick customers to post their credit notes.'
+                : 'The period is not over yet: figures so far; paying opens after the To date.'}
             </p>
             {shown.length === 0 ? (
               <p className="text-sm text-muted-foreground">No customer has reached a slab.</p>
@@ -309,7 +301,7 @@ export default function CollectionIncentivesPage() {
         open={!!cancelling}
         onOpenChange={(o) => !o && setCancelling(null)}
         title={`Cancel slab sheet ${cancelling?.sheetNo ?? ''}`}
-        description="The sheet stays on record as cancelled; the previous sheet is in force again for its weeks."
+        description="The sheet stays on record as cancelled; the previous sheet is in force again for its dates."
         confirmLabel="Cancel sheet"
         destructive
         onConfirm={async (reason) => {
@@ -321,7 +313,7 @@ export default function CollectionIncentivesPage() {
           toast.success('Slab sheet cancelled');
           setCancelling(null);
           await qc.invalidateQueries({ queryKey: ['collection-slabs'] });
-          await qc.invalidateQueries({ queryKey: ['collection-weeks'] });
+          await qc.invalidateQueries({ queryKey: ['collection-periods'] });
         }}
       />
     </>

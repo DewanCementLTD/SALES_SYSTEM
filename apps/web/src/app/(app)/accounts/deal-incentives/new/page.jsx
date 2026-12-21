@@ -2,7 +2,7 @@
 
 // New deal sheet (BR-INC-07): month, and per product the collection slabs (minimum net collection →
 // Rs per bag). The tons come from the OCs the BRVs are applied to (their net booking price per ton).
-import { zDealSheet } from '@dcl/shared';
+import { businessDate, zDealSheet } from '@dcl/shared';
 import { useQuery } from '@tanstack/react-query';
 import { BadgePercent, Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -25,15 +25,12 @@ import { useSession } from '@/lib/session';
 
 const blankSlab = () => ({ minCollection: '', ratePerBag: '' });
 const blankProduct = () => ({ productCode: '', slabs: [blankSlab()] });
-const thisMonth = () => {
-  const d = new Date();
-  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
+const today = () => businessDate(new Date());
 
 export default function NewDealSheetPage() {
   const s = useSession();
   const router = useRouter();
-  const [h, setH] = useState({ month: thisMonth(), remarks: '' });
+  const [h, setH] = useState(() => ({ validFrom: today(), validTo: today(), remarks: '' }));
   const [products, setProducts] = useState([blankProduct()]);
   const [errors, setErrors] = useState([]);
   const [error, setError] = useState(null);
@@ -53,7 +50,8 @@ export default function NewDealSheetPage() {
   const save = async (e) => {
     e.preventDefault();
     const parsed = zDealSheet.safeParse({
-      month: h.month,
+      validFrom: h.validFrom,
+      validTo: h.validTo,
       remarks: h.remarks || null,
       products,
     });
@@ -80,7 +78,7 @@ export default function NewDealSheetPage() {
       <PageHeader
         icon={BadgePercent}
         title="New deal sheet"
-        subtitle="Offered for one month to all customers. A customer's net collection of a product (BRVs applied to its confirmed OCs, less sales tax paid by the customer and cheque returns; tons at each OC's booking price) picks the one highest slab reached."
+        subtitle="Offered to all customers from the valid-from to the valid-to date. A customer's net collection of a product (BRVs applied to its confirmed OCs, less sales tax paid by the customer and cheque returns; tons at each OC's booking price) picks the one highest slab reached."
         crumbs={[
           { label: 'Accounts' },
           { label: 'Deal incentives', href: '/accounts/deal-incentives' },
@@ -88,7 +86,7 @@ export default function NewDealSheetPage() {
         ]}
       />
       <form onSubmit={save} noValidate className="space-y-4">
-        <Section title="Month">
+        <Section title="Deal period">
           <ProblemAlert error={error} className="mb-3" />
           {errors.length > 0 && (
             <ul role="alert" className="mb-3 list-disc pl-5 text-sm text-danger">
@@ -97,15 +95,23 @@ export default function NewDealSheetPage() {
               ))}
             </ul>
           )}
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-4">
             <div className="space-y-1.5">
-              <Label htmlFor="ds-month">Deal month (YYYYMM)</Label>
+              <Label htmlFor="ds-from">Valid from</Label>
               <Input
-                id="ds-month"
-                className="font-mono"
-                maxLength={6}
-                value={h.month}
-                onChange={(e) => setH((x) => ({ ...x, month: e.target.value }))}
+                id="ds-from"
+                type="date"
+                value={h.validFrom}
+                onChange={(e) => setH((x) => ({ ...x, validFrom: e.target.value }))}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ds-to">Valid to</Label>
+              <Input
+                id="ds-to"
+                type="date"
+                value={h.validTo}
+                onChange={(e) => setH((x) => ({ ...x, validTo: e.target.value }))}
               />
             </div>
             <div className="space-y-1.5 sm:col-span-2">

@@ -16,7 +16,6 @@ import {
   dec,
   fiscalYearOf,
   moneyStr,
-  monthRange,
 } from '@dcl/shared';
 import { branchFilter } from '../../lib/branch-scope.js';
 import { Errors } from '../../lib/errors.js';
@@ -33,7 +32,8 @@ const ENTITY = 'DEAL_INC_SHEET';
 export const dealTag = (sheetNo) => `DIN ${sheetNo}`;
 const keyOf = (brnch, sheetNo) => `${brnch}|${sheetNo}`;
 
-const COLS = `s.BRNCH, s.SHEET_NO, s.MNTH, s.REMARKS, s.STATUS, s.INC_STATUS,
+const COLS = `s.BRNCH, s.SHEET_NO, s.MNTH, TO_CHAR(s.VALID_FROM, 'YYYY-MM-DD') AS VF,
+  TO_CHAR(s.VALID_TO, 'YYYY-MM-DD') AS VT, s.REMARKS, s.STATUS, s.INC_STATUS,
   TO_CHAR(s.INC_RUN_ON, 'YYYY-MM-DD') AS INC_RUN_ON, s.INC_ERROR, s.ROW_VER, s.CREATED_BY,
   s.CREATED_ON, s.CANCELLED_BY, s.CANCELLED_ON, s.CANCEL_REASON,
   (SELECT COUNT(*) FROM DEAL_INC_PRODUCT p WHERE p.BRNCH = s.BRNCH AND p.SHEET_NO = s.SHEET_NO) AS PRODUCTS,
@@ -43,6 +43,8 @@ const mapSheet = (r) => ({
   brnch: Number(r.BRNCH),
   sheetNo: String(r.SHEET_NO),
   month: r.MNTH,
+  validFrom: r.VF,
+  validTo: r.VT,
   remarks: r.REMARKS ?? null,
   status: r.STATUS,
   incentiveStatus: r.INC_STATUS ?? null,
@@ -69,7 +71,7 @@ export async function listSheets(tx, o) {
   }
   const page = await paginate(tx, {
     sql: `SELECT ${COLS} FROM DEAL_INC_SHEET s WHERE ${where.join(' AND ')}
-          ORDER BY s.MNTH DESC, s.SHEET_NO DESC, s.BRNCH`,
+          ORDER BY s.VALID_FROM DESC, s.SHEET_NO DESC, s.BRNCH`,
     binds,
     page: o.page,
     pageSize: o.pageSize,
@@ -146,8 +148,7 @@ const mapLine = (l) => ({
  * customer pays the ST himself) counts without it: each link amount × (amount − ST) ÷ amount (BR-INC-08).
  * Tons = each net link amount ÷ the net booking price per ton of its OC (user 21 Dec 2026).
  */
-export async function collectionsByProduct(tx, brnch, month) {
-  const { from, to } = monthRange(month);
+export async function collectionsByProduct(tx, brnch, from, to) {
   const linked = `FROM CASH_CHEQUE_RECEIPTS r
        JOIN ORDER_CONFIRM_BRV l ON l.BRNCH = r.BRNCH AND l.RECEIPT_NO = r.RECEIPT_NO
         AND NVL(l.AMOUNT, 0) > 0
@@ -187,7 +188,7 @@ export async function preview(tx, sheet) {
   const bagKg = (await new SettingsReader(tx).num(sheet.brnch, 'BAG_WEIGHT_KG')) || 50;
   const byProduct = new Map(sheet.products.map((p) => [p.productCode, p]));
   const lines = [];
-  for (const c of await collectionsByProduct(tx, sheet.brnch, sheet.month)) {
+  for (const c of await collectionsByProduct(tx, sheet.brnch, sheet.validFrom, sheet.validTo)) {
     const p = byProduct.get(c.productCode);
     if (!p) continue;
     const net = dec(c.collection).minus(dec(c.returns));
@@ -203,7 +204,7 @@ export async function preview(tx, sheet) {
   };
 }
 
-/** POST /deal-incentives: the deal sheet of a month (one ACTIVE per month and branch). */
+/** POST /deal-incentives: a deal sheet valid from – to (active sheets of a branch must not overlap). */
 export async function createSheet(tx, actor, brnch, body) {
   const known = new Map((await productCodes(tx, brnch)).map((p) => [p.value, p]));
   for (const p of body.products) {
@@ -213,24 +214,28 @@ export async function createSheet(tx, actor, brnch, body) {
   }
   const sheetNo = Number(
     await nextNumber(tx, { brnch, year: fiscalYearOf(actor.now), docType: 'DIN' }),
-  ); // the counter row lock also serialises the one-per-month check below
+  ); // the counter row lock also serialises the no-overlap check below
   const dup = await tx.one(
-    `SELECT SHEET_NO FROM DEAL_INC_SHEET WHERE BRNCH = :b AND MNTH = :m AND STATUS = 'ACTIVE'
+    `SELECT SHEET_NO FROM DEAL_INC_SHEET WHERE BRNCH = :b AND STATUS = 'ACTIVE'
+        AND VALID_FROM <= TO_DATE(:t, 'YYYY-MM-DD') AND VALID_TO >= TO_DATE(:f, 'YYYY-MM-DD')
         AND ROWNUM = 1`,
-    { b: brnch, m: body.month },
+    { b: brnch, f: body.validFrom, t: body.validTo },
   );
   if (dup)
     throw Errors.duplicate(
-      `Month ${body.month} already has deal sheet ${dup.SHEET_NO}: cancel it to enter a new one`,
+      `Deal sheet ${dup.SHEET_NO} already covers part of ${body.validFrom} – ${body.validTo}: cancel it to enter a new one`,
       { data: { sheetNo: String(dup.SHEET_NO) } },
     );
   await tx.exec(
-    `INSERT INTO DEAL_INC_SHEET (BRNCH, SHEET_NO, MNTH, REMARKS, STATUS, ROW_VER, CREATED_BY, CREATED_ON)
-     VALUES (:b, :n, :m, :r, 'ACTIVE', 1, :u, :now)`,
+    `INSERT INTO DEAL_INC_SHEET (BRNCH, SHEET_NO, MNTH, VALID_FROM, VALID_TO, REMARKS, STATUS, ROW_VER,
+       CREATED_BY, CREATED_ON)
+     VALUES (:b, :n, :m, TO_DATE(:vf, 'YYYY-MM-DD'), TO_DATE(:vt, 'YYYY-MM-DD'), :r, 'ACTIVE', 1, :u, :now)`,
     {
       b: brnch,
       n: sheetNo,
-      m: body.month,
+      m: body.validFrom.slice(0, 7).replace('-', ''),
+      vf: body.validFrom,
+      vt: body.validTo,
       r: body.remarks ?? null,
       u: actor.usrid.slice(0, 20),
       now: actor.now,
@@ -297,11 +302,10 @@ export async function runSheet(tx, actor, brnch, sheetNo) {
   if (s.status !== 'ACTIVE') throw Errors.invalidState(`Deal sheet ${sheetNo} is ${s.status}`);
   if (s.incentiveStatus === 'POSTED' || s.incentiveStatus === 'NONE')
     throw Errors.rule('BR-INC-03', `Deal sheet ${sheetNo} was worked out on ${s.incentiveRunOn}`);
-  const { to } = monthRange(s.month);
-  if (businessDate(actor.now) <= to)
+  if (businessDate(actor.now) <= s.validTo)
     throw Errors.rule(
       'BR-INC-07',
-      `Month ${s.month} is not over yet: the deal incentive is worked out after ${to}`,
+      `The deal runs until ${s.validTo}: its incentive is worked out after that`,
     );
   const pv = await preview(tx, s);
   const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_DEAL_INC')) ?? '011';
@@ -330,7 +334,7 @@ export async function runSheet(tx, actor, brnch, sheetNo) {
         date: today,
         customerCode,
         remarks:
-          `Deal collection incentive ${s.month} (deal sheet ${sheetNo}): ${texts.join('; ')}`.slice(
+          `Deal collection incentive ${s.validFrom} to ${s.validTo} (deal sheet ${sheetNo}): ${texts.join('; ')}`.slice(
             0,
             500,
           ),
@@ -393,13 +397,14 @@ export async function runSheet(tx, actor, brnch, sheetNo) {
  */
 export async function runDueDealIncentives(db, { now, log }) {
   const ctx = (action) => ({ usrid: 'worker', action });
-  const cur = businessDate(now).slice(0, 7).replace('-', '');
+  const today = businessDate(now);
   const due = await db.read(
     (tx) =>
       tx.many(
         `SELECT BRNCH, SHEET_NO FROM DEAL_INC_SHEET
-          WHERE STATUS = 'ACTIVE' AND INC_STATUS IS NULL AND MNTH < :cur ORDER BY MNTH, BRNCH`,
-        { cur },
+          WHERE STATUS = 'ACTIVE' AND INC_STATUS IS NULL AND VALID_TO < TO_DATE(:d, 'YYYY-MM-DD')
+          ORDER BY VALID_TO, BRNCH`,
+        { d: today },
       ),
     ctx('dealinc.due'),
   );

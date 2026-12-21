@@ -12,7 +12,7 @@ import { dealState } from '@/components/accounts/deal-state';
 import { PageHeader, ProblemAlert, Section, StatusBadge } from '@/components/common/page';
 import { Button } from '@/components/ui/button';
 import { api, qs } from '@/lib/api';
-import { fmtPKR } from '@/lib/format';
+import { fmtDate, fmtPKR } from '@/lib/format';
 import { useSession } from '@/lib/session';
 
 const columns = [
@@ -30,8 +30,12 @@ const columns = [
   },
   {
     id: 'm',
-    header: 'Month',
-    cell: ({ row }) => <span className="font-mono">{row.original.month}</span>,
+    header: 'Valid',
+    cell: ({ row }) => (
+      <span className="tabular-nums">
+        {fmtDate(row.original.validFrom)} – {fmtDate(row.original.validTo)}
+      </span>
+    ),
   },
   { id: 'p', header: 'Products', cell: ({ row }) => row.original.productCount },
   {
@@ -67,7 +71,7 @@ export default function DealIncentivesPage() {
       <PageHeader
         icon={BadgePercent}
         title="Deal incentives"
-        subtitle="Deal collection incentive of a month: per product, the collection a customer reaches picks one slab (Rs per bag). Posted to the customers' ledgers after the month."
+        subtitle="Deal collection incentive for a set period (valid from – to): per product, the collection a customer reaches picks one slab (Rs per bag). Posted to the customers' ledgers after the valid-to date."
         crumbs={[{ label: 'Accounts' }, { label: 'Deal incentives' }]}
         actions={
           s.can('incentive.run') && (

@@ -5,12 +5,10 @@
 // range it falls in. Accounts selects customers; each gets one credit note posted to both ledgers
 // at once (NOTE_TYPE_COLLECTION_INC, SOURCE_RUN 'CWK yyyymmdd'); once per customer and week (BR-INC-03).
 import {
-  addDaysIso,
   businessDate,
   dec,
   fiscalYearOf,
   moneyStr,
-  weekStart,
   weeklyIncentiveText,
   weeklySlab,
 } from '@dcl/shared';
@@ -23,6 +21,8 @@ import { createNote, postAtOnce } from '../notes/service.js';
 import { nextNumber } from '../numbering/service.js';
 import { SettingsReader } from '../settings/service.js';
 
+// BR-INC-09 (user 21 Dec 2026): paid for a date range chosen by Accounts; a customer is paid once
+// for any day (ranges of the same customer must not overlap).
 const ENTITY = 'COLL_SLAB_SHEET';
 const keyOf = (brnch, n) => `${brnch}|${n}`;
 const toDate = (iso) => new Date(`${iso}T00:00:00+05:00`);
@@ -157,10 +157,9 @@ export async function cancelSheet(tx, actor, brnch, sheetNo, rowVer, reason) {
  * BR-INC-09: a week (Monday weekFrom) — its slab sheet and, per customer with a net collection in
  * a range or already paid, the figures (paid ones as paid, with the credit note).
  */
-export async function weekView(tx, brnch, weekFrom, now) {
-  if (weekStart(weekFrom) !== weekFrom)
-    throw Errors.validation('The week must start on a Monday', [{ path: 'weekFrom' }]);
-  const weekTo = addDaysIso(weekFrom, 6);
+export async function periodView(tx, brnch, weekFrom, weekTo, now) {
+  if (weekTo < weekFrom)
+    throw Errors.validation('To must be on or after From', [{ path: 'dateTo' }]);
   const head = await tx.one(
     `SELECT * FROM (SELECT ${COLS} FROM COLL_SLAB_SHEET s
         WHERE s.BRNCH = :b AND s.STATUS = 'ACTIVE' AND s.VALID_FROM <= TO_DATE(:t, 'YYYY-MM-DD')
@@ -173,8 +172,8 @@ export async function weekView(tx, brnch, weekFrom, now) {
             p.AMT_FROM, p.AMT_TO, p.AMOUNT, p.NOTE_SRL, p.PAID_BY, p.PAID_ON
        FROM COLL_WEEK_PAID p
        LEFT JOIN CUSTOMER_INFO c ON c.BRNCH = p.BRNCH AND c.CUSTOMER_CODE = p.CUSTOMER_CODE
-      WHERE p.BRNCH = :b AND p.WEEK_FROM = :w`,
-    { b: brnch, w: toDate(weekFrom) },
+      WHERE p.BRNCH = :b AND p.WEEK_FROM <= :t AND NVL(p.DATE_TO, p.WEEK_FROM + 6) >= :f`,
+    { b: brnch, f: toDate(weekFrom), t: toDate(weekTo) },
   );
   const lines = paidRows.map((p) => ({
     customerCode: p.CUSTOMER_CODE,
@@ -211,9 +210,9 @@ export async function weekView(tx, brnch, weekFrom, now) {
   lines.sort((a, b) => a.customerCode.localeCompare(b.customerCode));
   return {
     brnch,
-    weekFrom,
-    weekTo,
-    weekOver: businessDate(now) > weekTo,
+    dateFrom: weekFrom,
+    dateTo: weekTo,
+    over: businessDate(now) > weekTo,
     sheet,
     total: moneyStr(lines.reduce((s, l) => s.plus(dec(l.amount)), dec(0))),
     lines,
@@ -224,19 +223,18 @@ export async function weekView(tx, brnch, weekFrom, now) {
  * BR-INC-09: pay the selected customers of a week that is over — one credit note each, posted to
  * both ledgers at once; a customer already paid for the week is refused (BR-INC-03).
  */
-export async function payWeek(tx, actor, brnch, weekFrom, customers) {
-  let w = await weekView(tx, brnch, weekFrom, actor.now);
-  if (!w.weekOver)
-    throw Errors.rule('BR-INC-09', `The week ${weekFrom} – ${w.weekTo} is not over yet`);
+export async function payPeriod(tx, actor, brnch, weekFrom, weekTo, customers) {
+  let w = await periodView(tx, brnch, weekFrom, weekTo, actor.now);
+  if (!w.over) throw Errors.rule('BR-INC-09', `The period ${weekFrom} – ${weekTo} is not over yet`);
   if (!w.sheet)
     throw Errors.rule('BR-INC-09', `No collection slab sheet is in force for ${weekFrom}`);
   // serialise payments on the sheet, then read the week again (PK also stops a double payment)
   await getSheet(tx, brnch, w.sheet.sheetNo, { forUpdate: true });
-  w = await weekView(tx, brnch, weekFrom, actor.now);
+  w = await periodView(tx, brnch, weekFrom, weekTo, actor.now);
   const byCode = new Map(w.lines.map((l) => [l.customerCode, l]));
   const noteType = (await new SettingsReader(tx).get(brnch, 'NOTE_TYPE_COLLECTION_INC')) ?? '011';
   const today = businessDate(actor.now);
-  const text = weeklyIncentiveText(weekFrom);
+  const text = weeklyIncentiveText(weekFrom, weekTo);
   for (const code of customers) {
     const l = byCode.get(code);
     if (!l) throw Errors.rule('BR-INC-09', `Customer ${code} has no incentive for this week`);
@@ -252,23 +250,26 @@ export async function payWeek(tx, actor, brnch, weekFrom, customers) {
         date: today,
         customerCode: code,
         remarks:
-          `Weekly collection incentive ${weekFrom} to ${w.weekTo} (slab sheet ${w.sheet.sheetNo}): net collection ${l.net}`.slice(
+          `Collection incentive ${weekFrom} to ${weekTo} (slab sheet ${w.sheet.sheetNo}): net collection ${l.net}`.slice(
             0,
             500,
           ),
         lines: [{ particular: text, amount: l.amount }],
         collectionAmount: l.net,
       },
-      { sourceRun: `CWK ${weekFrom.replaceAll('-', '')}` },
+      {
+        sourceRun: `CWK ${weekFrom.replaceAll('-', '').slice(2)}-${weekTo.replaceAll('-', '').slice(2)}`,
+      },
     );
     await postAtOnce(tx, actor, brnch, 'C', note.srlNo);
     await tx.exec(
       `INSERT INTO COLL_WEEK_PAID (BRNCH, WEEK_FROM, CUSTOMER_CODE, SHEET_NO, COLLECTION, RETURNS,
-         NET_COLLECTION, AMT_FROM, AMT_TO, AMOUNT, NOTE_SRL, PAID_BY, PAID_ON)
-       VALUES (:b, :w, :c, :s, :coll, :ret, :net, :f, :t, :a, :srl, :u, :now)`,
+         NET_COLLECTION, AMT_FROM, AMT_TO, AMOUNT, NOTE_SRL, PAID_BY, PAID_ON, DATE_TO)
+       VALUES (:b, :w, :c, :s, :coll, :ret, :net, :f, :t, :a, :srl, :u, :now, :dt)`,
       {
         b: brnch,
         w: toDate(weekFrom),
+        dt: toDate(weekTo),
         c: code,
         s: Number(w.sheet.sheetNo),
         coll: l.collection,
@@ -285,10 +286,10 @@ export async function payWeek(tx, actor, brnch, weekFrom, customers) {
   }
   await recordAudit(tx, actor.audit, {
     entity: 'COLL_WEEK',
-    key: `${brnch}|${weekFrom}`,
+    key: `${brnch}|${weekFrom}|${weekTo}`,
     action: 'PAY',
     brnch,
     newValues: { customers, sheetNo: w.sheet.sheetNo, noteType },
   });
-  return weekView(tx, brnch, weekFrom, actor.now);
+  return periodView(tx, brnch, weekFrom, weekTo, actor.now);
 }

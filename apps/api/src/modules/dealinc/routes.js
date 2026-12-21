@@ -1,6 +1,6 @@
-// /api/v1/deal-incentives (BR-INC-07): deal collection incentive sheets — per month and product,
+// /api/v1/deal-incentives (BR-INC-07): deal collection incentive sheets — valid from – to, per product,
 // booking rate and collection slabs (Rs per bag) for all customers; preview of what each customer
-// earns; worked out by the worker after the month (or here after a failed run); cancel.
+// earns; worked out by the worker after the valid-to date (or here after a failed run); cancel.
 // Permissions as the incentive schemes: incentive.view / run / commit.
 import { P, zBrnch, zDealSheet, zPageQuery, zReason, zTargetMonth } from '@dcl/shared';
 import { z } from 'zod';
@@ -15,6 +15,8 @@ const zRow = z.object({
   brnch: z.number(),
   sheetNo: z.string(),
   month: z.string(),
+  validFrom: z.string(),
+  validTo: z.string(),
   remarks: zN,
   status: z.enum(['ACTIVE', 'CANCELLED']),
   incentiveStatus: z.enum(['POSTED', 'NONE', 'FAILED']).nullable(),
@@ -70,7 +72,7 @@ export default async function dealIncentiveRoutes(app) {
       config: { permission: P.incentive.view },
       schema: {
         tags,
-        summary: 'Deal incentive sheets of my branches, newest month first',
+        summary: 'Deal incentive sheets of my branches, newest first',
         querystring: zPageQuery.extend({
           brnch: z.union([z.literal('all'), z.coerce.number().int()]).optional(),
           month: zTargetMonth.optional(),
@@ -108,7 +110,7 @@ export default async function dealIncentiveRoutes(app) {
       schema: {
         tags,
         summary:
-          'Enter the deal sheet of a month for my branch (per product: booking rate and collection slabs in Rs per bag); one active sheet per month',
+          'Enter a deal sheet for my branch valid from – to (per product: collection slabs in Rs per bag); active sheets must not overlap',
         body: zDealSheet,
         response: { 201: zSheet },
       },
@@ -161,7 +163,7 @@ export default async function dealIncentiveRoutes(app) {
       schema: {
         tags,
         summary:
-          'Work the deal incentive out now (the worker does it after the month; use after a FAILED run) — one credit note per customer, posted',
+          'Work the deal incentive out now (the worker does it after the valid-to date; use after a FAILED run) — one credit note per customer, posted',
         params: zParams,
         response: { 200: zSheet },
       },

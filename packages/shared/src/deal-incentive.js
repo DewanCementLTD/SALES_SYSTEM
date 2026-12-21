@@ -7,7 +7,7 @@
 // rounded to the rupee from the unrounded bags (as the collection incentive, BR-INC-04).
 import { z } from 'zod';
 import { BAG_KG_DEFAULT, dec, moneyStr } from './money.js';
-import { zTargetMonth } from './target.js';
+import { zIsoDate } from './validators.js';
 
 const zMoneyPos = (label) =>
   z
@@ -33,16 +33,25 @@ const zProduct = z.object({
     ),
 });
 
-/** POST /deal-incentives: the deal sheet of a month. */
-export const zDealSheet = z.object({
-  month: zTargetMonth,
-  remarks: z.string().trim().max(400).nullable().optional(),
-  products: z
-    .array(zProduct)
-    .min(1, 'Add at least one product')
-    .max(20)
-    .refine((ps) => new Set(ps.map((p) => p.productCode)).size === ps.length, 'Each product once'),
-});
+/** POST /deal-incentives: a deal sheet valid from – to (user 21 Dec 2026: a deal runs for a set time). */
+export const zDealSheet = z
+  .object({
+    validFrom: zIsoDate,
+    validTo: zIsoDate,
+    remarks: z.string().trim().max(400).nullable().optional(),
+    products: z
+      .array(zProduct)
+      .min(1, 'Add at least one product')
+      .max(20)
+      .refine(
+        (ps) => new Set(ps.map((p) => p.productCode)).size === ps.length,
+        'Each product once',
+      ),
+  })
+  .refine((d) => d.validTo >= d.validFrom, {
+    path: ['validTo'],
+    message: 'Valid to must be on or after valid from',
+  });
 
 /**
  * BR-INC-07: deal incentive of one customer and product, or null when no slab is reached.

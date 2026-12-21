@@ -1,6 +1,7 @@
 // Weekly collection incentive (BUSINESS_RULES BR-INC-09, user 21 Dec 2026; replaces the manual
 // collection incentive runs). A slab sheet, valid from a date until a later sheet, gives collection
-// ranges (from – to, Rs; the last may be open) → a fixed incentive amount. Weeks run Monday – Sunday.
+// ranges (from – to, Rs; the last may be open) → a fixed incentive amount. Accounts picks the date
+// range (default the last Monday – Sunday week; user 21 Dec 2026).
 // A customer's net collection of a week falls in at most one range; Accounts picks the customers
 // to pay and each gets one credit note.
 import { z } from 'zod';
@@ -76,8 +77,8 @@ export function addDaysIso(iso, n) {
   return d.toISOString().slice(0, 10);
 }
 
-/** Note line text: "COLL INC WEEK 14-12-2026 TO 20-12-2026" (≤ 60). */
-export function weeklyIncentiveText(weekFrom) {
+/** Note line text: "COLL INC 14-12-2026 TO 20-12-2026" (≤ 60); to = from + 6 when left out. */
+export function weeklyIncentiveText(from, to = addDaysIso(from, 6)) {
   const f = (iso) => iso.split('-').reverse().join('-');
-  return `COLL INC WEEK ${f(weekFrom)} TO ${f(addDaysIso(weekFrom, 6))}`;
+  return `COLL INC ${f(from)} TO ${f(to)}`;
 }

@@ -28,12 +28,13 @@ describe('deal collection incentive (BR-INC-07)', () => {
     const fin = await as({ 1: ['FINANCE'] });
     const fin2 = await as({ 1: ['FINANCE'] });
     const mk = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] });
-    const base = await t.db.read((tx) => collectionsByProduct(tx, 1, '202612'));
+    const base = await t.db.read((tx) => collectionsByProduct(tx, 1, '2026-12-01', '2026-12-31'));
     expect(base.filter((x) => x.customerCode === CUST)).toEqual([]); // nothing of the dealer yet
 
     // the deal sheet of the month: one active sheet; a cancelled one makes room for a new one
     const sheet = {
-      month: '202612',
+      validFrom: '2026-12-01',
+      validTo: '2026-12-31',
       remarks: 'December deal',
       products: [
         {
@@ -49,6 +50,12 @@ describe('deal collection incentive (BR-INC-07)', () => {
         },
       ],
     };
+    // sheets entered on SALES_NEW for these dates would overlap (rolled back with the test)
+    await t.db.withTx((tx) =>
+      tx.exec(
+        "UPDATE DEAL_INC_SHEET SET STATUS = 'CANCELLED' WHERE BRNCH = 1 AND STATUS = 'ACTIVE'",
+      ),
+    );
     let r = await mk.post('/api/v1/deal-incentives', sheet);
     expect(r.statusCode, r.body).toBe(201);
     const first = r.json();
@@ -142,7 +149,7 @@ describe('deal collection incentive (BR-INC-07)', () => {
       ['SRC', '1250000.00', '1250.00', '40.00', '20000.00', '800000.00'],
     ]);
     r = await mk.post(`${url}/run`, {});
-    expect(r.json().ruleId).toBe('BR-INC-07'); // month not over
+    expect(r.json().ruleId).toBe('BR-INC-07'); // the deal still runs
 
     // after the month the worker posts one credit note for the dealer
     const now = new Date('2027-01-01T05:00:00Z');

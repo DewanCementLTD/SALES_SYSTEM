@@ -177,7 +177,8 @@ test('P4-04: monthly target → achievement page; slab sheets tab', async ({ pag
 test('BR-INC-07: deal sheet with product slabs → sheet page earned so far', async ({ page }) => {
   await login(page);
   await page.goto('/accounts/deal-incentives/new');
-  await page.getByLabel('Deal month (YYYYMM)').fill('203001');
+  await page.getByLabel('Valid from').fill('2030-01-01');
+  await page.getByLabel('Valid to').fill('2030-01-31');
   await page.getByLabel('Product', { exact: true }).click();
   await page.getByRole('option', { name: /^OPC/ }).first().click();
   await page.getByLabel('Net collection from (Rs)').fill('5000000');
@@ -188,7 +189,7 @@ test('BR-INC-07: deal sheet with product slabs → sheet page earned so far', as
   await page.screenshot({ path: `${SHOTS}/48-deal-sheet-new.png`, fullPage: true });
   await page.getByRole('button', { name: 'Save deal sheet' }).click();
   await expect(
-    page.getByRole('heading', { level: 1, name: /^Deal sheet DIN \d+ · 203001/ }),
+    page.getByRole('heading', { level: 1, name: /^Deal sheet DIN \d+ · 01-01-2030 – 31-01-2030/ }),
   ).toBeVisible();
   await expect(page.getByText('Rs 30.00/bag')).toBeVisible();
   await expect(page.getByText('Earned so far', { exact: true })).toBeVisible();
@@ -210,8 +211,8 @@ test('BR-INC-09: weekly collection slab sheet → week page with search', async 
   await expect(
     page.getByRole('heading', { level: 1, name: 'Collection incentives' }),
   ).toBeVisible();
-  await page.goto('/accounts/collection-incentives?week=2026-12-07');
-  await expect(page.getByText(/Week 07-12-2026 – 13-12-2026/)).toBeVisible();
+  await page.goto('/accounts/collection-incentives?from=2026-12-07&to=2026-12-13');
+  await expect(page.getByText(/^07-12-2026 – 13-12-2026/)).toBeVisible();
   await expect(page.getByText('Rs 120,000.00').first()).toBeVisible();
   await expect(page.getByLabel('Search customers')).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/51-collection-week.png`, fullPage: true });

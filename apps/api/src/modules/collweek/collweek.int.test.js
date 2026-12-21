@@ -28,9 +28,11 @@ describe('weekly collection incentive (BR-INC-09)', () => {
     const fin = await as({ 1: ['FINANCE'] });
     const fin2 = await as({ 1: ['FINANCE'] });
     const mk = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] });
-    const url = `/api/v1/collection-weeks/1/${WEEK}`;
+    const url = `/api/v1/collection-periods/1?dateFrom=${WEEK}&dateTo=2026-12-13`;
+    const payUrl = '/api/v1/collection-periods/1/pay';
+    const range = { dateFrom: WEEK, dateTo: '2026-12-13' };
     const before = (await mk.get(url)).json();
-    expect(before.weekTo).toBe('2026-12-13');
+    expect(before.dateTo).toBe('2026-12-13');
     const base = Number(
       before.lines.find((l) => l.customerCode === CUST && !l.noteSrlNo)?.net ?? 0,
     );
@@ -79,16 +81,16 @@ describe('weekly collection incentive (BR-INC-09)', () => {
     const net = base + 20000000;
     let week = (await mk.get(url)).json();
     expect(week.sheet.sheetNo).toBe(sheet.sheetNo);
-    expect(week.weekOver).toBe(false);
+    expect(week.over).toBe(false);
     const line = week.lines.find((l) => l.customerCode === CUST);
     expect(Number(line.net)).toBe(net);
     expect(line.amount).toBe(weeklySlab(String(net), slabs).amount);
-    r = await mk.post(`${url}/pay`, { customers: [CUST] });
+    r = await mk.post(payUrl, { ...range, customers: [CUST] });
     expect(r.json().ruleId).toBe('BR-INC-09'); // week not over
 
     t.clock.set('2026-12-14T05:00:00Z');
     const fm = await as({ 1: ['SALES_MANAGER', 'FINANCE_MANAGER'] });
-    r = await fm.post(`${url}/pay`, { customers: [CUST] });
+    r = await fm.post(payUrl, { ...range, customers: [CUST] });
     expect(r.statusCode, r.body).toBe(200);
     week = r.json();
     const paid = week.lines.find((l) => l.customerCode === CUST);
@@ -97,14 +99,29 @@ describe('weekly collection incentive (BR-INC-09)', () => {
     expect(note).toMatchObject({ status: 'POSTED', customerCode: CUST, net: paid.amount });
 
     // BR-INC-03: once per customer and week; a sheet paid on cannot be cancelled
-    expect((await fm.post(`${url}/pay`, { customers: [CUST] })).json().ruleId).toBe('BR-INC-03');
+    expect((await fm.post(payUrl, { ...range, customers: [CUST] })).json().ruleId).toBe(
+      'BR-INC-03',
+    );
     r = await fm.post(
       `/api/v1/collection-slabs/1/${sheet.sheetNo}/cancel`,
       { reason: 'Wrong slabs' },
       ifm(sheet.rowVer),
     );
     expect(r.json().ruleId).toBe('BR-INC-03');
-    expect((await fm.get('/api/v1/collection-weeks/1/2026-12-08')).statusCode).toBe(400);
+    // an overlapping range shows the customer as paid; it cannot be paid again for those days
+    const wide = (
+      await fm.get('/api/v1/collection-periods/1?dateFrom=2026-12-01&dateTo=2026-12-13')
+    ).json();
+    expect(wide.lines.find((l) => l.customerCode === CUST).noteSrlNo).toBe(paid.noteSrlNo);
+    expect(
+      (
+        await fm.post(payUrl, { dateFrom: '2026-12-01', dateTo: '2026-12-13', customers: [CUST] })
+      ).json().ruleId,
+    ).toBe('BR-INC-03');
+    expect(
+      (await fm.get('/api/v1/collection-periods/1?dateFrom=2026-12-09&dateTo=2026-12-08'))
+        .statusCode,
+    ).toBe(400);
     // branch scope
     const isb = await as({ 2: ['FINANCE_MANAGER'] }, 2);
     expect((await isb.get(url)).statusCode).toBe(403);

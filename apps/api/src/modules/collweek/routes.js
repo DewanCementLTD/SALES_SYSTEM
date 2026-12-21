@@ -1,5 +1,5 @@
 // Weekly collection incentive (BR-INC-09): slab sheets (/collection-slabs) and weeks
-// (/collection-weeks) — what each customer earns in a week, and paying the selected customers with
+// (/collection-periods) — what each customer earns in a date range, and paying the selected customers with
 // posted credit notes. Permissions as the incentive schemes: incentive.view / run / commit.
 import { P, zBrnch, zCollSlabSheet, zIsoDate, zPageQuery, zReason } from '@dcl/shared';
 import { z } from 'zod';
@@ -27,9 +27,9 @@ const zSheet = z.object({
 });
 const zWeek = z.object({
   brnch: z.number(),
-  weekFrom: z.string(),
-  weekTo: z.string(),
-  weekOver: z.boolean(),
+  dateFrom: z.string(),
+  dateTo: z.string(),
+  over: z.boolean(),
   sheet: zSheet.nullable(),
   total: z.string(),
   lines: z.array(
@@ -46,7 +46,8 @@ const zWeek = z.object({
   ),
 });
 const zSheetParams = z.object({ brnch: zBrnch, sheetNo: z.string().regex(/^\d{1,10}$/) });
-const zWeekParams = z.object({ brnch: zBrnch, weekFrom: zIsoDate });
+const zWeekParams = z.object({ brnch: zBrnch });
+const zRange = z.object({ dateFrom: zIsoDate, dateTo: zIsoDate });
 
 /** @param {import('fastify').FastifyInstance} app */
 export default async function weeklyCollectionRoutes(app) {
@@ -141,34 +142,42 @@ export default async function weeklyCollectionRoutes(app) {
   );
 
   app.get(
-    '/collection-weeks/:brnch/:weekFrom',
+    '/collection-periods/:brnch',
     {
       config: { permission: P.incentive.view },
       schema: {
         tags,
         summary:
-          'A week (Monday – Sunday): its slab sheet and what each customer earns (paid ones with their credit note)',
+          'A date range: the slab sheet in force at its end and what each customer earns (paid ones with their credit note)',
         params: zWeekParams,
+        querystring: zRange,
         response: { 200: zWeek },
       },
     },
     async (request) =>
       app.db.read(
-        (tx) => svc.weekView(tx, request.params.brnch, request.params.weekFrom, app.clock.now()),
+        (tx) =>
+          svc.periodView(
+            tx,
+            request.params.brnch,
+            request.query.dateFrom,
+            request.query.dateTo,
+            app.clock.now(),
+          ),
         request.txOpts('collweek.week'),
       ),
   );
 
   app.post(
-    '/collection-weeks/:brnch/:weekFrom/pay',
+    '/collection-periods/:brnch/pay',
     {
       config: { permission: P.incentive.commit },
       schema: {
         tags,
         summary:
-          'Pay the selected customers of a week that is over: one posted credit note each (once per week)',
+          'Pay the selected customers of a date range that is over: one posted credit note each (a customer is never paid twice for a day)',
         params: zWeekParams,
-        body: z.object({
+        body: zRange.extend({
           customers: z.array(z.string().trim().min(1).max(11)).min(1).max(500),
         }),
         response: { 200: zWeek },
@@ -177,9 +186,14 @@ export default async function weeklyCollectionRoutes(app) {
     async (request) =>
       app.db.withTx(
         (tx) =>
-          svc.payWeek(tx, actor(request), request.params.brnch, request.params.weekFrom, [
-            ...new Set(request.body.customers),
-          ]),
+          svc.payPeriod(
+            tx,
+            actor(request),
+            request.params.brnch,
+            request.body.dateFrom,
+            request.body.dateTo,
+            [...new Set(request.body.customers)],
+          ),
         request.txOpts('collweek.pay'),
       ),
   );

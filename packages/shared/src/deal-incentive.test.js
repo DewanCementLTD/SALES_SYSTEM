@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dealIncentive, dealIncentiveText, zDealSheet } from './deal-incentive.js';
 
+const V = { validFrom: '2026-11-10', validTo: '2026-11-25' };
 const slabs = [
   { minCollection: '5000000', ratePerBag: '20' },
   { minCollection: '10000000', ratePerBag: '30' },
@@ -43,13 +44,18 @@ describe('deal collection incentive (BR-INC-07)', () => {
 
   it('BR-INC-07: a deal sheet has products once, each with slabs of distinct amounts', () => {
     const p = { productCode: 'OPC', slabs };
-    expect(zDealSheet.safeParse({ month: '202611', products: [p] }).success).toBe(true);
-    expect(zDealSheet.safeParse({ month: '202611', products: [p, p] }).success).toBe(false);
+    expect(zDealSheet.safeParse({ ...V, products: [p] }).success).toBe(true);
+    expect(zDealSheet.safeParse({ ...V, products: [p, p] }).success).toBe(false);
     expect(
       zDealSheet.safeParse({
-        month: '202611',
+        ...V,
         products: [{ ...p, slabs: [slabs[0], { ...slabs[0], ratePerBag: '25' }] }],
       }).success,
+    ).toBe(false);
+    const p2 = { productCode: 'OPC', slabs };
+    expect(
+      zDealSheet.safeParse({ validFrom: '2026-11-25', validTo: '2026-11-10', products: [p2] })
+        .success,
     ).toBe(false);
   });
 

@@ -49,6 +49,9 @@ describe('weekly collection incentive (BR-INC-09)', () => {
     expect(weekStart('2026-12-21')).toBe('2026-12-21'); // Monday
     expect(weekStart('2026-12-23')).toBe('2026-12-21');
     expect(addDaysIso('2026-12-28', 6)).toBe('2027-01-03');
-    expect(weeklyIncentiveText('2026-12-14')).toBe('COLL INC WEEK 14-12-2026 TO 20-12-2026');
+    expect(weeklyIncentiveText('2026-12-14')).toBe('COLL INC 14-12-2026 TO 20-12-2026');
+    expect(weeklyIncentiveText('2026-12-01', '2026-12-31')).toBe(
+      'COLL INC 01-12-2026 TO 31-12-2026',
+    );
   });
 });

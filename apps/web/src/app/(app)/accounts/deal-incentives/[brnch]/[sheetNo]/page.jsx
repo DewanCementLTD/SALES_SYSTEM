@@ -53,7 +53,7 @@ export default function DealSheetPage() {
     <>
       <PageHeader
         icon={BadgePercent}
-        title={`Deal sheet DIN ${sheetNo}${sh ? ` · ${sh.month}` : ''}`}
+        title={`Deal sheet DIN ${sheetNo}${sh ? ` · ${fmtDate(sh.validFrom)} – ${fmtDate(sh.validTo)}` : ''}`}
         subtitle={sh?.remarks ?? undefined}
         crumbs={[
           { label: 'Accounts' },
@@ -123,7 +123,7 @@ export default function DealSheetPage() {
                     ? `Worked out on ${fmtDate(sh.incentiveRunOn)}: no customer reached a slab.`
                     : sh.incentiveStatus === 'FAILED'
                       ? `The month-end run failed on ${fmtDate(sh.incentiveRunOn)}: ${sh.incentiveError}`
-                      : 'Earned so far below; posted to the ledgers automatically after the month ends.'}{' '}
+                      : 'Earned so far below; posted to the ledgers automatically after the valid-to date.'}{' '}
               Entered by {sh.createdBy} on {fmtDateTime(sh.createdOn)}.
             </p>
           </Section>
