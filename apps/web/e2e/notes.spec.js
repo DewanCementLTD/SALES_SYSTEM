@@ -194,3 +194,25 @@ test('BR-INC-07: deal sheet with product slabs → sheet page earned so far', as
   await expect(page.getByText('Earned so far', { exact: true })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/49-deal-sheet.png`, fullPage: true });
 });
+
+test('BR-INC-09: weekly collection slab sheet → week page with search', async ({ page }) => {
+  await login(page);
+  await page.goto('/accounts/collection-incentives/slabs/new');
+  await page.getByLabel('Valid from').fill('2026-12-07');
+  await page.getByLabel('Collection from (Rs)').fill('5000000');
+  await page.getByLabel('To (Rs, empty = and above)').fill('9999999.99');
+  await page.getByLabel('Incentive (Rs)').fill('50000');
+  await page.getByRole('button', { name: 'Add slab' }).click();
+  await page.getByLabel('Collection from (Rs)').nth(1).fill('10000000');
+  await page.getByLabel('Incentive (Rs)').nth(1).fill('120000');
+  await page.screenshot({ path: `${SHOTS}/50-collection-slabs-new.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Save slab sheet' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Collection incentives' }),
+  ).toBeVisible();
+  await page.goto('/accounts/collection-incentives?week=2026-12-07');
+  await expect(page.getByText(/Week 07-12-2026 – 13-12-2026/)).toBeVisible();
+  await expect(page.getByText('Rs 120,000.00').first()).toBeVisible();
+  await expect(page.getByLabel('Search customers')).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/51-collection-week.png`, fullPage: true });
+});

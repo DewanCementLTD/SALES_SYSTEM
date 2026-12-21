@@ -26,6 +26,7 @@ import { nextNumber } from '../numbering/service.js';
 import { SettingsReader } from '../settings/service.js';
 
 const ENTITY = 'COLL_INC_RUN';
+const MANUAL_RUNS_CLOSED = true; // BR-INC-09: new and draft runs can no longer be paid
 export const runTag = (runNo) => `CIN ${runNo}`;
 const keyOf = (brnch, runNo) => `${brnch}|${runNo}`;
 const toDate = (iso) => new Date(`${iso}T00:00:00+05:00`);
@@ -184,6 +185,12 @@ async function alreadyPaid(tx, brnch, { dateFrom, dateTo, runNo }, customers) {
 
 /** POST /collection-incentives: a DRAFT run of my branch with the collection worked out. */
 export async function createRun(tx, actor, brnch, body) {
+  // BR-INC-09 (user 21 Dec 2026): the manual runs are closed; the weekly collection incentive pays
+  if (MANUAL_RUNS_CLOSED)
+    throw Errors.rule(
+      'BR-INC-09',
+      'Manual collection incentive runs are closed: use the weekly collection incentive',
+    );
   if (body.dateTo > businessDate(actor.now))
     throw Errors.rule('BR-INC-04', 'The period cannot end in the future');
   const codes = body.lines.map((l) => l.customerCode);
@@ -260,6 +267,12 @@ export async function createRun(tx, actor, brnch, body) {
 
 /** DRAFT → COMMITTED: one DRAFT credit note per dealer with an amount (BR-INC-04). */
 export async function commitRun(tx, actor, brnch, runNo, rowVer) {
+  // BR-INC-09 (user 21 Dec 2026): the manual runs are closed; the weekly collection incentive pays
+  if (MANUAL_RUNS_CLOSED)
+    throw Errors.rule(
+      'BR-INC-09',
+      'Manual collection incentive runs are closed: use the weekly collection incentive',
+    );
   const run = await getRun(tx, brnch, runNo, { forUpdate: true });
   if (run.rowVer !== rowVer) throw Errors.versionConflict();
   if (run.status !== 'DRAFT') throw Errors.invalidState(`Run ${runNo} is ${run.status}`);

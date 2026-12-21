@@ -33,6 +33,7 @@ export * from './taxwh.js';
 export * from './collection-incentive.js';
 export * from './target.js';
 export * from './deal-incentive.js';
+export * from './weekly-collection.js';
 export * from './reports.js';
 export * from './share.js';
 export * from './dashboard.js';

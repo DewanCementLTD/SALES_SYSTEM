@@ -179,6 +179,7 @@ export const DOC_TYPES = Object.freeze([
   'TPC', // target incentive slab sheet (TARGET_PERC_MST.PERC_ID, P4-04)
   'CIN', // collection incentive run (COLL_INC_RUN.RUN_NO, BR-INC-04)
   'DIN', // deal collection incentive sheet (DEAL_INC_SHEET.SHEET_NO, BR-INC-07)
+  'CSL', // weekly collection incentive slab sheet (COLL_SLAB_SHEET.SHEET_NO, BR-INC-09)
 ]);
 
 /** Approval document types seeded by default (BR-APR-04). */
