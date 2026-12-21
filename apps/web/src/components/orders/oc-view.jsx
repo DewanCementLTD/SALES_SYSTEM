@@ -504,7 +504,7 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                   short
                     ? 'Shortfall'
                     : withinSt
-                      ? 'Short within sales tax'
+                      ? 'OC value'
                       : taxShort
                         ? 'Short by tax withheld'
                         : 'OC value'
@@ -517,7 +517,7 @@ export function OcView({ oc, can, mine, command, onChanged }) {
                       : undefined
                 }
               >
-                {fmtPKR(short ?? taxShort ?? oc.value)}
+                {fmtPKR(withinSt ? oc.value : (short ?? taxShort ?? oc.value))}
               </Stat>
             </div>
             {withinSt && (
